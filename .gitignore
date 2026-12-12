@@ -1,0 +1,15 @@
+/target/
+node_modules
+*.dmg
+*.exe
+*.msi
+dist-local/
+.DS_Store
+.stfolder
+.stignore
+.env
+.env.*
+!.env.example
+/docs/CLAUDE.private.md
+/docs/TODO.private.md
+dev-fixtures/config.json

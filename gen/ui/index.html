@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>ランチャー生成ツール</title>
+	<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+	<header>
+		<h1>ランチャー生成ツール</h1>
+		<nav class="tabs" id="tabs">
+			<button type="button" class="tab" data-tab="settings">設定</button>
+			<button type="button" class="tab active" data-tab="works">作品管理</button>
+		</nav>
+	</header>
+
+	<main>
+		<!-- 設定（一度決めたら触らない） -->
+		<section id="panel-settings" class="panel">
+			<h2>サークル情報</h2>
+			<label>サークル名 <input type="text" id="circleName" /></label>
+			<label>公式サイト <input type="text" id="circleSiteUrl" placeholder="https://…" /></label>
+			<label>不具合の報告先 <input type="text" id="circleSupportUrl" placeholder="https://…" /></label>
+			<label>連絡先メール <input type="text" id="circleEmail" /></label>
+
+			<h2>署名鍵</h2>
+			<p class="hint">
+				マニフェストの署名に使う鍵（ed25519）。初回アクセス時に自動生成され、
+				<code>~/.shelf-gen/signing-key.json</code> に保存されます。
+				<strong>この鍵を失うと、既に配布済みのランチャーは新しいマニフェストを一切検証できなくなります
+				（全ランチャーの作り直しが必要）。</strong>バックアップを取っておいてください。
+			</p>
+			<label>公開鍵（base64） <input type="text" id="signingPublicKey" readonly /></label>
+
+			<h2>認証（Cloudflare R2）</h2>
+			<label>Account ID <input type="text" id="r2AccountId" placeholder="Cloudflareダッシュボードで確認" /></label>
+			<label>バケット <input type="text" id="r2Bucket" placeholder="例: shelf-dist" /></label>
+			<label>Access Key ID <input type="text" id="r2AccessKeyId" /></label>
+			<label>Secret Access Key <input type="password" id="r2SecretAccessKey" /></label>
+			<label>公開ベースURL <input type="text" id="r2PublicBaseUrl" placeholder="https://pub-xxxxx.r2.dev" /></label>
+			<p class="hint">これらの値はこのPC内（アプリ設定フォルダ）に平文で保存されます。</p>
+			<button type="button" id="btnR2Save">保存</button>
+			<span id="r2SaveStatus"></span>
+
+			<h2>ランチャーの生成設定</h2>
+			<div class="generate-settings">
+				<label>ランチャー名 <input type="text" id="launcherName" placeholder="例: ふぁみべえ ゲームランチャー" /></label>
+				<label>マニフェストURL <input type="text" id="manifestUrl" placeholder="https://…/manifest.json" /></label>
+				<label>マニュアルURL <input type="text" id="manualUrl" placeholder="https://…/manual.md" /></label>
+				<p class="hint">生成したランチャー（dmg・exe）は、ダウンロードフォルダへ出力されます（GitHubで配布する前提で、R2には置きません）。</p>
+				<label title="正方形のPNG、512px以上推奨">アイコン（任意） <input type="text" id="launcherIconPath" readonly placeholder="未指定（既定の本棚アイコン）" />
+					<span class="btnrow"><button type="button" id="btnPickLauncherIcon">選択</button><button type="button" id="btnClearLauncherIcon">解除</button></span></label>
+				<details class="advanced"><summary>詳細設定</summary>
+					<label title="出力ファイル名の基準。空ならランチャー名">ボリューム名 <input type="text" id="volumeName" placeholder="空ならランチャー名" /></label>
+				</details>
+			</div>
+
+			<h2>R2のアップロード済み一覧</h2>
+			<button type="button" id="btnR2Refresh">更新</button>
+			<table id="r2List">
+				<thead><tr><th>キー</th><th>サイズ</th><th>更新日時</th><th></th></tr></thead>
+				<tbody></tbody>
+			</table>
+		</section>
+
+		<!-- 作品管理（普段使い）：左に工程、右に詳細 -->
+		<section id="panel-works" class="panel active">
+			<div class="split">
+				<nav class="stepNav" id="stepNav">
+					<p class="nextHint" id="nextHint"></p>
+					<button type="button" class="navItem active" data-step="apps"><span class="mark" data-mark="apps"></span><span class="navTitle">1. 作品</span></button>
+					<div class="navSub" id="navApps"></div>
+					<button type="button" class="navItem navAdd" id="btnAddApp">＋ 作品を追加</button>
+					<button type="button" class="navItem" data-step="generate"><span class="mark" data-mark="generate"></span><span class="navTitle">2. ランチャーを生成</span></button>
+					<button type="button" class="navItem" data-step="publish"><span class="mark" data-mark="publish"></span><span class="navTitle">3. マニフェストを公開</span></button>
+				</nav>
+
+				<div class="stepDetail">
+					<section class="stepPane active" id="pane-apps">
+						<section id="apps"></section>
+					</section>
+
+					<section class="stepPane" id="pane-generate">
+						<h2>ランチャーを生成</h2>
+						<p class="hint">作品の登録内容と設定から、mac・win の配布物と署名付きマニフェストを組み立てます（mac の universal ビルドは数分かかります）。</p>
+						<ul class="checkList" id="generateChecks"></ul>
+						<button type="button" id="btnGenerate">ランチャーを生成</button>
+						<h3>生成結果</h3>
+						<pre id="generateLog"></pre>
+					</section>
+
+					<section class="stepPane" id="pane-publish">
+						<h2>マニフェストを公開</h2>
+						<p class="hint">生成したマニフェストをR2へ公開し、続けて、公開URL（マニフェスト・各インストーラー）が実際に取れるかまで確認します。</p>
+						<ul class="checkList" id="publishChecks"></ul>
+						<button type="button" id="btnPublishManifest">マニフェストをアップロード</button>
+						<span id="publishStatus"></span>
+						<ul class="checkList" id="publishVerify"></ul>
+					</section>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<template id="tmplApp">
+		<div class="app-card">
+			<div class="appBar">
+				<span class="mark appMark"></span>
+				<span class="appMarkNote"></span>
+				<button type="button" class="btn-remove-app">この作品を削除</button>
+			</div>
+			<label>プロジェクトフォルダ
+				<input type="text" class="projectFolder" readonly />
+				<button type="button" class="btnPickProject">選択</button>
+			</label>
+			<p class="scanWarnings"></p>
+
+			<label>説明 <input type="text" class="summary" /></label>
+			<label><input type="checkbox" class="eventOnly" /> イベント配布のみ（配布サイトへのリンクを出さない）</label>
+			<label>配布先の表示名 <input type="text" class="storeLabel" placeholder="例: DLsite" /></label>
+			<label>配布先URL <input type="text" class="storeUrl" /></label>
+
+			<fieldset>
+				<legend>購入者チェック</legend>
+				<details class="settingSnDetails">
+					<summary>setting.sn のファイル名（通常は自動。確認・手直し用）</summary>
+				<label title="basename">setting.snファイル名
+					<input type="text" class="settingSnFileName" value="setting.sn" />
+				</label>
+				<p class="cryptoNotice hint" hidden>
+					このプロジェクトは crypto:true です。setting.sn のファイル名は暗号化されて
+					変わります（詳細は docs/manual.md 参照）。
+				</p>
+				<p class="settingSnGuessNotice hint" hidden>
+					上記は自動計算した推定値です（doc/prj配下に setting.sn が1つだけ・
+					pass.json がある場合のみ）。過去出荷インストーラーからの抽出に失敗する場合は、
+					実際のapp.asarを確認のうえ手入力してください。
+				</p>
+				</details>
+				<label title="複数可">過去出荷版
+					<button type="button" class="btnPickLegacyInstallers">選択して追加</button>
+				</label>
+				<ul class="legacyInstallerList"></ul>
+			</fieldset>
+
+			<fieldset class="patch-pane" hidden>
+				<legend>基本チェック（ランチャー配信・SKYNovel自動更新パッチ共通）</legend>
+				<p class="patchInfo hint"></p>
+				<p class="patchNext"></p>
+				<ol class="patchSteps"></ol>
+				<div class="patchBar">
+					<button type="button" class="btnRecheck">再チェック</button>
+					<span class="baseStatus"></span>
+				</div>
+			</fieldset>
+
+			<fieldset class="os-pane" data-os="mac">
+				<legend>ランチャー配信 mac最新版</legend>
+				<label>インストーラー(.dmg)
+					<input type="text" class="latestPath" readonly />
+					<button type="button" class="btnPickLatest">選択</button>
+				</label>
+				<label>版 <input type="text" class="latestVersion" readonly title="インストーラーのファイル名から自動入力" placeholder="インストーラーを選ぶと自動入力" /></label>
+				<label>arch <input type="text" class="latestArch" value="universal" readonly title="インストーラーのファイル名から自動入力" /></label>
+				<p class="extractNotice hint" hidden></p>
+				<label title="R2アップロード後に自動入力">公開URL <input type="text" class="latestUrl" readonly placeholder="R2アップロード後に自動入力" /></label>
+				<button type="button" class="btnUploadLatest">R2へアップロード</button>
+				<button type="button" class="btnClearLatest" title="この版の公開を取り消す（マニフェストから外し、R2のインストーラーも削除する）">公開取り消し</button>
+				<span class="uploadStatus"></span>
+				<p class="osAbsent hint">未登録：このOS向けは配布しません（ランチャーでは「このOS向けの更新なし」と表示）</p>
+			</fieldset>
+
+			<fieldset class="os-pane" data-os="win">
+				<legend>ランチャー配信 win最新版</legend>
+				<label>インストーラー(.exe)
+					<input type="text" class="latestPath" readonly />
+					<button type="button" class="btnPickLatest">選択</button>
+				</label>
+				<label>版 <input type="text" class="latestVersion" readonly title="インストーラーのファイル名から自動入力" placeholder="インストーラーを選ぶと自動入力" /></label>
+				<label>arch <input type="text" class="latestArch" value="x64" readonly title="インストーラーのファイル名から自動入力" /></label>
+				<p class="extractNotice hint" hidden></p>
+				<label title="R2アップロード後に自動入力">公開URL <input type="text" class="latestUrl" readonly placeholder="R2アップロード後に自動入力" /></label>
+				<button type="button" class="btnUploadLatest">R2へアップロード</button>
+				<button type="button" class="btnClearLatest" title="この版の公開を取り消す（マニフェストから外し、R2のインストーラーも削除する）">公開取り消し</button>
+				<span class="uploadStatus"></span>
+				<p class="osAbsent hint">未登録：このOS向けは配布しません（ランチャーでは「このOS向けの更新なし」と表示）</p>
+			</fieldset>
+
+			<fieldset class="patch-publish" hidden>
+				<legend>SKYNovel自動更新パッチ（ゲーム内の自動更新用・任意）</legend>
+				<ol class="patchSteps patchR2"></ol>
+				<div class="patchBar">
+					<button type="button" class="btnUnpublishPatch" title="R2に公開したパッチ一式を削除する（main.snの[update_check]のurlは変えない）">公開を取り消す</button>
+					<span class="patchStatus"></span>
+				</div>
+			</fieldset>
+		</div>
+	</template>
+
+	<script src="main.js"></script>
+</body>
+</html>
