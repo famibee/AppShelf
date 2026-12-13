@@ -86,6 +86,13 @@ jobs:
             exit 1
           elif [ "$draft" = true ]; then
             gh release upload "$version" dist/* --clobber
+            # release-please が作った下書きの本文は変更履歴だけなので、後ろに案内を足す（やり直しで重ねない）
+            body=$(gh release view "$version" --json body --jq .body)
+            if ! grep -qF "${notes%%$'\n'*}" <<<"$body"; then
+              gh release edit "$version" --notes "$body
+
+          $notes"
+            fi
             gh release edit "$version" --target "$GITHUB_SHA"
           else
             gh release create "$version" dist/* --draft --target "$GITHUB_SHA" --title "v$version" --notes "$notes"
