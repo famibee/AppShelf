@@ -78,6 +78,7 @@ jobs:
           version=$(jq -r .version gen/src-tauri/tauri.conf.json)
           notes="- mac: launcher-generator_${version}_universal.dmg
           - Windows: launcher-generator_${version}_x64-setup.exe
+          - [インストール方法（初回の警告の開き方）](https://github.com/$GITHUB_REPOSITORY#生成ツールのインストール)
           - [使い方（制作者向け）](https://github.com/$GITHUB_REPOSITORY/blob/$version/docs/manual.md)"
           draft=$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null || true)
           if [ "$draft" = false ]; then

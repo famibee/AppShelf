@@ -4,6 +4,49 @@ SKYNovel/BlueSNovel製ゲーム（同一サークルの複数作品）をまと�
 プレイヤーはマニュアルなしで使える想定。Lockstep（複数機器での同時動作テスト治具）とは
 別アプリ。使い方は `docs/player-manual.md`（プレイヤー向け）と `docs/manual.md`（制作者向け）、未完了事項は `TODO.md`、開発時の留意事項は `CLAUDE.md` を参照。
 
+## 生成ツールのインストール
+
+ランチャーを作る制作者向け（プレイヤーは、サークルが配るランチャーを使う）。
+**[最新版をダウンロード](https://github.com/famibee/AppShelf/releases/latest)**
+
+| お使いのOS | ダウンロードするファイル |
+|---|---|
+| mac | `launcher-generator_<版>_universal.dmg` |
+| Windows | `launcher-generator_<版>_x64-setup.exe` |
+
+このツールは Apple の公証や Windows のコード署名（いずれも有料）を受けていないため、**初回だけ警告が出る**。
+配布ファイルは、このリポジトリのソースから GitHub Actions でビルドしている。
+
+### mac
+
+1. dmg を開き、アプリを「Applications」へドラッグする。
+2. アプリを開くと次の警告が出るので、**「完了」**を押す（「ゴミ箱に入れる」は押さない）。
+
+   <img src="docs/mat/mac1.png" width="260" alt="「開いていません」の警告">
+
+3. アップルメニュー →「システム設定」→「プライバシーとセキュリティ」を開き、下の方の**「このまま開く」**を押す。
+
+   <img src="docs/mat/mac2.png" width="600" alt="「プライバシーとセキュリティ」の「このまま開く」ボタン">
+
+4. 確認が出たら、もう一度「このまま開く」を押して、パスワード（または Touch ID）で許可する。2回目からは、そのまま開ける。
+
+### Windows
+
+ブラウザがダウンロードを止めた場合は、ダウンロード一覧で、そのファイルを「保存」（保持）する。
+
+1. setup.exe を実行する。青い（紫の）画面が出たら、**「詳細情報」**を押す。
+
+   <img src="docs/mat/win1.png" width="400" alt="SmartScreen の画面の「詳細情報」">
+
+2. **「実行」**を押して、画面の指示どおりにインストールする。
+
+   <img src="docs/mat/win2.png" width="400" alt="SmartScreen の画面の「実行」">
+
+### 使う前に
+
+- インストーラーの中身を読むために 7-Zip を入れておく（mac: `brew install sevenzip`、Windows: [7-Zip 公式](https://www.7-zip.org/)のインストーラー）。
+- **別の機器でも同じランチャーを扱う場合は、初めて起動する前に署名鍵をコピーする。** 詳しくは [使い方（制作者向け）](docs/manual.md)。
+
 ## 構成
 
 ```
