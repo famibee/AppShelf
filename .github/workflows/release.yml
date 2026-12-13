@@ -1,10 +1,13 @@
-# 生成ツールの配布物（mac: dmg、Windows: setup.exe）を作り、下書きの Release に置く。
-# 手動実行（Run workflow）か、版のタグ（例: 0.1.0）の push で動く。版は gen の tauri.conf.json から読む。
-# 公開は、GitHub の画面で中身を確かめてから手で行う（公開した時点で、タグが無ければ作られる）。
+# 生成ツールの配布物（mac: dmg、Windows: setup.exe）を作り、Release に置く。版は gen の tauri.conf.json から読む。
+# release-please.yml から呼ばれたときは、置いたあとに公開する。
+# 手動実行（Run workflow）は下書きに置くだけ（ビルドの試し・やり直し用）。
 name: release
 on:
-  push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -67,15 +70,12 @@ jobs:
           pattern: '*-generator'
           path: dist
           merge-multiple: true
-      - name: 下書きの Release に置く
+      - name: Release に置く
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           version=$(jq -r .version gen/src-tauri/tauri.conf.json)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
-            echo "::error::タグ $GITHUB_REF_NAME と版 $version が違います"
-            exit 1
-          fi
           notes="- mac: launcher-generator_${version}_universal.dmg
           - Windows: launcher-generator_${version}_x64-setup.exe
           - [使い方（制作者向け）](https://github.com/$GITHUB_REPOSITORY/blob/$version/docs/manual.md)"
@@ -88,4 +88,7 @@ jobs:
             gh release edit "$version" --target "$GITHUB_SHA"
           else
             gh release create "$version" dist/* --draft --target "$GITHUB_SHA" --title "v$version" --notes "$notes"
+          fi
+          if [ "$PUBLISH" = true ]; then
+            gh release edit "$version" --draft=false
           fi

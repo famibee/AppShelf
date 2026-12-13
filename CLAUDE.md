@@ -34,6 +34,8 @@ Shelf は、**エンドユーザーの環境を調べ、アプリをダウンロ
 - `package.json` の scripts は `<動作>:<対象>` 形式: `dev:launcher`・`dev:generator`・`build:launcher`・`build:generator`・
   `icon:launcher`・`icon:generator`・`test`。launcher = `app/`、generator = `gen/`。
 - 既定ブランチは `main`。
+- 版の管理とリリースは release-please（`release-please-config.json`）。`feat`・`fix` のコミットの1行目がリリースノートに載る。
+  版（`package.json`・2つの `tauri.conf.json`）と `CHANGELOG.md` は、手で書き換えない。
 
 ## mac↔Windows の2環境（Syncthing）
 

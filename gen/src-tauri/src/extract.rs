@@ -272,7 +272,7 @@ mod tests {
 		eprintln!("app.asar: {} bytes", asar.len());
 		let mut cursor = std::io::Cursor::new(asar);
 		let sn = shelf_core::asar::extract_from_reader(&mut cursor, &name).expect("setting.sn");
-		eprintln!("setting.sn: {} bytes", sn.len());
+		eprintln!("setting.sn: {} bytes, checksum {}", sn.len(), shelf_core::checksum::checksum_hex(&sn));
 		assert!(!sn.is_empty());
 	}
 
