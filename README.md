@@ -99,7 +99,7 @@ Win 向けの本体はクロスコンパイルできないので、mac で手元
 配布物は GitHub Actions で作る。版の管理は release-please。
 
 1. `main` に `feat`・`fix` のコミットを push すると、版を上げるリリース PR が作られる（以後の push で更新される）。
-2. 出したいときに、その PR をマージする。
+2. 出したいときに、その PR をレビューで承認（Approve）する。持ち主の承認なら、自動でマージされる。
 3. Windows と mac でビルドして（約40分）、dmg と setup.exe を置いた Release が公開される。
 
 ビルドが失敗すると Release は下書きのまま残る。原因が一時的なら、その実行の「Re-run failed jobs」でやり直す。
