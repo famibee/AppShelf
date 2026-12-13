@@ -1,5 +1,5 @@
 // ビルド。配るものは dist-local/ へコピーする。
-// 使い方: node scripts/build.mjs launcher|stubs|generator
+// 使い方: bun scripts/build.mjs launcher|stubs|generator
 //         （package.json の build:launcher / build:stubs / build:generator から呼ぶ）
 // launcher  = ランチャー本体（app/）の単体ビルド。動作確認用
 // stubs     = 生成ツールに同梱するランチャー本体を target/stubs/ に作る
@@ -47,7 +47,7 @@ function run(cmd, args, options = {}) {
 }
 
 function tauriBuild(dir, extra = []) {
-	// CLI の JS を node で直接起動する。node_modules/.bin の中身は、OSと入れ方（npm・bun）で違う
+	// CLI の JS を、このスクリプトを動かしている実行系（bun）で直接起動する。node_modules/.bin の中身は、OSと入れ方（npm・bun）で違う
 	const cli = join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
 	const args = [cli, 'build', ...(isMac ? ['--target', 'universal-apple-darwin'] : []), ...extra];
 	run(process.execPath, args, { cwd: join(root, dir) });

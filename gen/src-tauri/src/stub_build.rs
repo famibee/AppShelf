@@ -250,12 +250,12 @@ mod tests {
 	}
 
 	// 通しの実機検証（本体の展開〜再署名〜dmg化）。`cargo test -- --ignored`で
-	// 明示的に実行する（`npm run build:stubs` で作る本体に依存するため、通常のcargo testには含めない）。
+	// 明示的に実行する（`bun run build:stubs` で作る本体に依存するため、通常のcargo testには含めない）。
 	#[cfg(target_os = "macos")]
 	#[test]
 	#[ignore]
 	fn unpack_stamp_resign_and_dmg_the_mac_app_end_to_end() {
-		let app_template = unpack_mac_stub(&dev_stubs()).expect("先に `npm run build:stubs` が必要");
+		let app_template = unpack_mac_stub(&dev_stubs()).expect("先に `bun run build:stubs` が必要");
 		assert!(app_template.exists());
 
 		let dir = std::env::temp_dir().join(format!("shelf_gen_test_e2e_mac_{}", std::process::id()));

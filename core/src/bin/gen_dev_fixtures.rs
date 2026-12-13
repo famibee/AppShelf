@@ -229,7 +229,7 @@ fn main() {
 
 	println!("\n生成完了。起動方法:");
 	println!(
-		"  SHELF_MAC_APPS_DIR={}/fake-install SHELF_CONFIG={}/config.json npm run dev:launcher",
+		"  SHELF_MAC_APPS_DIR={}/fake-install SHELF_CONFIG={}/config.json bun run dev:launcher",
 		out_dir.display(), out_dir.display(),
 	);
 	println!("\nシナリオ: sample_game=更新あり trial_lookalike=製品版を確認できません");

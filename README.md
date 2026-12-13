@@ -18,7 +18,7 @@ AppShelf/
 ## 開発
 
 ```sh
-npm install
+bun install
 # core のテスト（rustupのRust版を明示する。Homebrew版がPATHで勝つため）
 PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" RUSTDOC="$HOME/.cargo/bin/rustdoc" cargo test -p shelf_core
 
@@ -29,7 +29,7 @@ PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" cargo run -p shelf_
 SHELF_CONFIG=$PWD/dev-fixtures/config.json \
 SHELF_MAC_APPS_DIR=$PWD/dev-fixtures/fake-install \
 PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" \
-npm run dev:launcher
+bun run dev:launcher
 ```
 
 開発用フィクスチャは mac のパス・`.app` 構成が前提。Win で使うには、config の `manifestUrl` を
@@ -46,12 +46,12 @@ config の `winInstallDirName` を設定する（生成ツールはプロジェ�
 利用者向けの入手方法・使い方は `docs/manual.md`。
 
 ```sh
-npm run build:generator   # 配布物を dist-local/ に作る（mac: dmg、Windows: setup.exe）
+bun run build:generator   # 配布物を dist-local/ に作る（mac: dmg、Windows: setup.exe）
 ```
 
 ランチャー本体（スタブ）は、ビルドのときに `target/stubs/` に作って生成ツールに同梱する（`build:stubs`）。
 Win 向けの本体はクロスコンパイルできないので、mac で手元ビルドするときは、Windows でビルドした `shelf.exe`
-（`npm run build:launcher`）を `gen/prebuilt/x86_64-pc-windows-msvc/` に置いておく。無ければ win 版なしでビルドされる。
+（`bun run build:launcher`）を `gen/prebuilt/x86_64-pc-windows-msvc/` に置いておく。無ければ win 版なしでビルドされる。
 
 配布物は GitHub Actions（`.github/workflows/release.yml`）で作る。`v0.1.0` のようなタグを push すると、
 Windows と mac でビルドして、**下書き**の Release に dmg と setup.exe を置く。中身を確かめてから公開する。
@@ -60,7 +60,7 @@ Windows と mac でビルドして、**下書き**の Release に dmg と setup.
 ## 生成ツール（開発者向け）
 
 ```sh
-npm run dev:generator
+bun run dev:generator
 ```
 
 `dev:generator` は、同梱する本体を作り直してから起動する（`app/` を直した内容が反映される）。

@@ -18,13 +18,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - run: npm install -g bun
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: node scripts/build.mjs generator
+      - run: bun scripts/build.mjs generator
       - uses: actions/upload-artifact@v7
         with:
           name: windows-stub
-          path: gen/src-tauri/stubs/launcher-win.exe
+          path: target/stubs/launcher-win.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: npm install -g bun
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v8
         with:
@@ -47,7 +47,7 @@ jobs:
       - run: |
           mkdir -p gen/prebuilt/x86_64-pc-windows-msvc
           cp windows-stub/launcher-win.exe gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe
-      - run: node scripts/build.mjs generator
+      - run: bun scripts/build.mjs generator
       - uses: actions/upload-artifact@v7
         with:
           name: mac-generator
