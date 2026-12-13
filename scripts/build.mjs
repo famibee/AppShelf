@@ -29,8 +29,9 @@ if (!isMac && !isWin) {
 
 // rustup版を優先する（Homebrew版がPATHで勝つ罠。macのみ。Winはrustupだけのはず）
 const env = { ...process.env };
-if (isMac) {
-	const cargoBin = join(homedir(), '.cargo', 'bin');
+// ~/.cargo/bin が無い環境（GitHub Actions の mac など）では、PATH の rustc をそのまま使う
+const cargoBin = join(homedir(), '.cargo', 'bin');
+if (isMac && existsSync(join(cargoBin, 'rustc'))) {
 	env.PATH = `${cargoBin}:${env.PATH}`;
 	env.RUSTC = join(cargoBin, 'rustc');
 }
