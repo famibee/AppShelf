@@ -38,7 +38,8 @@ Shelf は、**エンドユーザーの環境を調べ、アプリをダウンロ
 ## mac↔Windows の2環境（Syncthing）
 
 共通の決まりは skill: `win-mac-env`。実機（Win）でしか確かめられない検証（Win 向けスタブのビルド、コンソール窓が出ないことの確認など）は、
-Win 側セッションへ依頼する。Win 向けスタブは `gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe`（gitignore 済み）に置く。
+Win 側セッションへ依頼する。mac で手元ビルドするときの Win 向けスタブは `gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe`（gitignore 済み）に置く。
+生成ツールは、ビルド時に `gen/src-tauri/stubs/` へ作ったスタブを同梱して使う（実行時に cargo や Node を呼ばない）。
 
 ## 開発で踏みやすい点
 

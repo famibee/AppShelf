@@ -8,11 +8,11 @@ mod patch;
 mod r2;
 mod signing_key;
 mod stub_build;
+mod timefmt;
 
 use serde::{Deserialize, Serialize};
 use shelf_core::manifest::{CircleInfo, OsArtifact, StoreInfo};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tauri_plugin_dialog::DialogExt;
 
 // --- フォルダ/ファイル選択（tauri-plugin-dialog。旧patch_gen_guiと同じchannel経由パターン） ---
@@ -218,6 +218,7 @@ struct GenerateRequest {
 #[serde(rename_all = "camelCase")]
 struct GenerateResult {
 	mac_dmg_path: Option<String>,
+	mac_skipped_reason: Option<String>,
 	win_exe_path: Option<String>,
 	win_skipped_reason: Option<String>,
 	manifest_json: String,
@@ -225,24 +226,16 @@ struct GenerateResult {
 	manifest_public_key_b64: String,
 }
 
-fn generated_at_now() -> String {
-	// chrono等の日付クレートを増やさず、OS標準のdateコマンドで済ませる
-	// （依存を増やさない方針。macでのみ想定どおり動く。失敗時は空文字列でも実害はない
-	// ——この値はマニフェストの情報欄で、検証ロジックには使われない）
-	Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output()
-		.ok()
-		.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-		.unwrap_or_default()
-}
-
 #[tauri::command]
-async fn generate_launchers(request: GenerateRequest) -> Result<GenerateResult, String> {
-	tauri::async_runtime::spawn_blocking(move || generate_launchers_blocking(request))
+async fn generate_launchers(app: tauri::AppHandle, request: GenerateRequest) -> Result<GenerateResult, String> {
+	use tauri::Manager;
+	let stubs = stub_build::stubs_dir(&app.path().resource_dir().map_err(|e| e.to_string())?);
+	tauri::async_runtime::spawn_blocking(move || generate_launchers_blocking(request, &stubs))
 		.await
 		.map_err(|e| e.to_string())?
 }
 
-fn generate_launchers_blocking(request: GenerateRequest) -> Result<GenerateResult, String> {
+fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result<GenerateResult, String> {
 	let key_info = signing_key::load_or_generate().map_err(|e| e.to_string())?;
 
 	let embedded = shelf_core::config::EmbeddedConfig {
@@ -264,7 +257,7 @@ fn generate_launchers_blocking(request: GenerateRequest) -> Result<GenerateResul
 
 	let manifest = shelf_core::manifest::Manifest {
 		schema: 1,
-		generated_at: generated_at_now(),
+		generated_at: timefmt::iso8601_utc(std::time::SystemTime::now()),
 		circle: request.circle.clone(),
 		apps: request.apps.iter().map(|a| shelf_core::manifest::ManifestApp {
 			app_id: a.app_id.clone(),
@@ -294,31 +287,33 @@ fn generate_launchers_blocking(request: GenerateRequest) -> Result<GenerateResul
 		}
 	}
 
-	let mac_dmg_path = {
-		let app_template = stub_build::rebuild_mac_universal_app().map_err(|e| e.to_string())?;
+	// dmg の作成と再署名は mac の標準コマンドが要る。Windows では win 版だけを作る
+	let (mac_dmg_path, mac_skipped_reason) = if cfg!(target_os = "macos") {
+		let app_template = stub_build::unpack_mac_stub(stubs).map_err(|e| e.to_string())?;
 		let out_dmg = output_dir.join(format!("{}.dmg", request.volume_name));
 		let result = stub_build::stamp_and_resign_mac_app(&app_template, &config_json, &request.volume_name, &out_dmg, icon_path.as_deref());
-		// app_templateは一時ディレクトリ内（rebuild_mac_universal_appが作ったもの）。
+		// app_templateは一時ディレクトリ内（unpack_mac_stubが作ったもの）。
 		// stamp_and_resign_mac_appは複製元として参照するだけで消さないので、ここで片付ける
 		if let Some(dir) = app_template.parent() { let _ = std::fs::remove_dir_all(dir); }
 		result.map_err(|e| e.to_string())?;
-		Some(out_dmg.to_string_lossy().to_string())
+		(Some(out_dmg.to_string_lossy().to_string()), None)
+	}
+	else {
+		(None, Some("mac向けの配布物（dmg）は、mac の生成ツールでだけ作れます".to_string()))
 	};
 
-	let (win_exe_path, win_skipped_reason) = match stub_build::find_win_prebuilt_exe() {
+	let (win_exe_path, win_skipped_reason) = match stub_build::find_win_stub(stubs) {
 		Some(stub_exe) => {
 			let out_exe = output_dir.join(format!("{}.exe", request.volume_name));
 			stub_build::stamp_win_exe(&stub_exe, &config_json, &out_exe, icon_path.as_deref()).map_err(|e| e.to_string())?;
 			(Some(out_exe.to_string_lossy().to_string()), None)
 		}
-		None => (None, Some(
-			"Win向けの事前ビルドstubが見つからない（gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe が無い。\
-			 Windows実機でビルドしてmacへコピーして配置してください）".to_string(),
-		)),
+		None => (None, Some("win向けのランチャー本体が、この生成ツールに同梱されていません".to_string())),
 	};
 
 	Ok(GenerateResult {
 		mac_dmg_path,
+		mac_skipped_reason,
 		win_exe_path,
 		win_skipped_reason,
 		manifest_json,

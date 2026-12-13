@@ -209,18 +209,6 @@ fn mtime(p: &Path) -> Option<SystemTime> {
 	std::fs::metadata(p).ok()?.modified().ok()
 }
 
-fn fmt_time(t: SystemTime) -> String {
-	use std::process::Command;
-	let secs = t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-	// 外部依存を増やさないため、表示用の整形だけdateコマンドに任せる（mac/Linux。失敗時は秒数）
-	Command::new("date").args(["-r", &secs.to_string(), "+%Y-%m-%d %H:%M"]).output().ok()
-		.and_then(|o| String::from_utf8(o.stdout).ok())
-		.map(|s| s.trim().to_string())
-		.filter(|s| !s.is_empty())
-		.unwrap_or_else(|| format!("epoch {secs}"))
-}
-
-/// _index.jsonのOS別エントリ（path・sizeを持つオブジェクト）を (キー, エントリ) で列挙
 fn index_entries(v: &serde_json::Value) -> Vec<(String, &serde_json::Value)> {
 	v.as_object().map(|o| {
 		o.iter().filter(|(_, e)| e.get("path").is_some() && e.get("cn").is_some())
@@ -269,12 +257,12 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 	let has_crypto = crypto_dir.is_dir();
 	let crypto = if has_crypto { newest_mtime(&crypto_dir) } else { None };
 	let main_sn = mtime(&main_sn_path(project));
-	st.get("source").time = source.map(fmt_time).unwrap_or_default();
-	st.get("crypto").time = crypto.map(fmt_time).unwrap_or_default();
-	st.get("mainsn").time = main_sn.map(fmt_time).unwrap_or_default();
+	st.get("source").time = source.map(crate::timefmt::display).unwrap_or_default();
+	st.get("crypto").time = crypto.map(crate::timefmt::display).unwrap_or_default();
+	st.get("mainsn").time = main_sn.map(crate::timefmt::display).unwrap_or_default();
 	if !has_crypto { st.note("crypto", "skip", "この作品は暗号化していない（doc_crypto/prj なし）"); }
 	if let (Some(s), Some(c)) = (source, crypto) {
-		if s > c { st.note("crypto", "warn", format!("元（{}）より古い。暗号化し直しが必要", fmt_time(s))); }
+		if s > c { st.note("crypto", "warn", format!("元（{}）より古い。暗号化し直しが必要", crate::timefmt::display(s))); }
 	}
 
 	let Ok(local_text) = std::fs::read_to_string(dir.join("_index.json")) else {
@@ -286,7 +274,7 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 		return st.0;
 	};
 	let local_ver = local.get("version").and_then(|x| x.as_str()).unwrap_or_default().to_string();
-	st.get("index").time = mtime(&dir.join("_index.json")).map(fmt_time).unwrap_or_default();
+	st.get("index").time = mtime(&dir.join("_index.json")).map(crate::timefmt::display).unwrap_or_default();
 
 	// 版: package.jsonとupdate一式
 	let pkg_ver = std::fs::read_to_string(project.join("package.json")).ok()
@@ -319,14 +307,14 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 		}
 		if let Some(t) = mtime(&upd) {
 			if id != "index" {
-				st.get(id).time = fmt_time(t);
+				st.get(id).time = crate::timefmt::display(t);
 				bundle_times.push((id, t));
 			}
 			if let Some(m) = main_sn {
-				if m > t { st.note(id, "warn", format!("main.sn（{}）より古い。変更が入っていない", fmt_time(m))); }
+				if m > t { st.note(id, "warn", format!("main.sn（{}）より古い。変更が入っていない", crate::timefmt::display(m))); }
 			}
 			if let Some(m) = material {
-				if m > t { st.note(id, "warn", format!("{material_name}（{}）より古い。再バンドルが必要な可能性", fmt_time(m))); }
+				if m > t { st.note(id, "warn", format!("{material_name}（{}）より古い。再バンドルが必要な可能性", crate::timefmt::display(m))); }
 			}
 		}
 	}

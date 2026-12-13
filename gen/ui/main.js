@@ -825,7 +825,7 @@ for (const [id, key] of [['launcherName', 'launcherName'], ['manifestUrl', 'mani
 
 $('btnGenerate').addEventListener('click', async () => {
 	const log = $('generateLog');
-	log.textContent = '生成中…（mac universalビルドは数分かかります）';
+	log.textContent = '生成中…';
 	generating = true;
 	refreshMarks();
 	try {
@@ -841,7 +841,7 @@ $('btnGenerate').addEventListener('click', async () => {
 		lastGenerateResult.stale = false;
 		genDirty = true;
 		const lines = [
-			result.macDmgPath ? `✅ mac: ${result.macDmgPath}` : '✗ mac: 生成失敗',
+			result.macDmgPath ? `✅ mac: ${result.macDmgPath}` : `⚠ mac: ${result.macSkippedReason}`,
 			result.winExePath ? `✅ win: ${result.winExePath}` : `⚠ win: ${result.winSkippedReason}`,
 			'マニフェストの組み立てが完了しました。左の「3. マニフェストを公開」へ進んでください。',
 		];

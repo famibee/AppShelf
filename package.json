@@ -6,9 +6,10 @@
   "scripts": {
     "winSync": "git fetch origin && git reset --mixed origin/main",
     "dev:launcher": "cd app && tauri dev",
-    "dev:generator": "cd gen && tauri dev",
+    "dev:generator": "node scripts/build.mjs stubs && cd gen && tauri dev",
     "build:launcher": "node scripts/build.mjs launcher",
     "build:generator": "node scripts/build.mjs generator",
+    "build:stubs": "node scripts/build.mjs stubs",
     "icon:launcher": "cd app && tauri icon",
     "icon:generator": "cd gen && tauri icon",
     "test": "cargo test --workspace"

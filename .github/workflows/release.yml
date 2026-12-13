@@ -1,0 +1,71 @@
+# 生成ツールの配布物（mac: dmg、Windows: setup.exe）を作り、下書きの Release に置く。
+# タグ v* の push で動く。公開は、GitHub の画面で中身を確かめてから手で行う。
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # aws-lc-sys の Windows ビルドで、NASM を入れずに同梱のオブジェクトを使う
+  AWS_LC_SYS_PREBUILT_NASM: '1'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g bun
+      - run: bun install --frozen-lockfile
+      - run: node scripts/build.mjs generator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-stub
+          path: gen/src-tauri/stubs/launcher-win.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-generator
+          path: dist-local/*-setup.exe
+          if-no-files-found: error
+
+  mac:
+    needs: windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm install -g bun
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-stub
+          path: windows-stub
+      - run: |
+          mkdir -p gen/prebuilt/x86_64-pc-windows-msvc
+          cp windows-stub/launcher-win.exe gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe
+      - run: node scripts/build.mjs generator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-generator
+          path: dist-local/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [windows, mac]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-generator'
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

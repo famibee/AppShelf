@@ -1,9 +1,7 @@
-// 配布用ランチャー本体（Win exe・mac app/dmg）のビルドと、サークル固有の設定の埋め込み。
-// 旧patch_gen_gui（famibee/bluesnovel-vsce コミット41c9c1b）の cargo_bin/rustc_bin/
-// run_cargo_build/build_mac_universal_stub の構成を踏襲し、対象を patch_app から
-// app に差し替えた。旧ツールはpatch_appがTauri未使用だったためlipo手動結合だったが、
-// appはTauriアプリなので `tauri build --target universal-apple-darwin` の
-// 内蔵universal結合機能をそのまま使う（lipo手動結合は不要）。
+// 配布用ランチャー本体（Win exe・mac app/dmg）への、サークル固有の設定の埋め込み。
+// 本体（スタブ）は生成ツールのビルド時に作って同梱する（scripts/build.mjs の stubs）。
+// 生成ツールと本体が同じソースから一緒に作られるので、設定の形式がずれない。
+// 利用者の機器には Rust も Node も要らない。
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,44 +26,15 @@ impl From<io::Error> for StubBuildError {
 	fn from(e: io::Error) -> Self { Self::Io(e) }
 }
 
-// rustupが`~/.cargo/bin/cargo`に入っていても、Homebrew版cargoが$PATH上で先に来ている
-// 環境がある。Homebrew版はクロスターゲットを認識しないため、存在すれば明示的に
-// rustup管理下のcargoを使う（旧patch_gen_guiと同じ罠・同じ対処）
-fn rustc_bin() -> PathBuf {
-	if let Some(home) = std::env::var_os("HOME") {
-		let candidate = PathBuf::from(home).join(".cargo/bin/rustc");
-		if candidate.exists() { return candidate; }
+/// 同梱スタブの置き場。開発中（`tauri dev`・`cargo test`）はソースツリー内、
+/// 配布版はアプリのリソースフォルダ内
+pub fn stubs_dir(resource_dir: &Path) -> PathBuf {
+	if cfg!(debug_assertions) {
+		Path::new(env!("CARGO_MANIFEST_DIR")).join("stubs")
 	}
-	PathBuf::from("rustc")
-}
-
-fn cargo_bin_dir() -> Option<PathBuf> {
-	std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo/bin"))
-}
-
-/// リポジトリのルートディレクトリ（shelf_gen自身の Cargo.toml の2階層上＝gen/src-tauri → shelf/）
-fn shelf_root() -> PathBuf {
-	PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-		.parent().unwrap_or(Path::new("."))	// gen
-		.parent().unwrap_or(Path::new("."))	// リポジトリのルート
-		.to_path_buf()
-}
-
-fn shelf_app_dir() -> PathBuf {
-	shelf_root().join("app")
-}
-
-/// npmでインストール済みのTauri CLI（JS版）。icon生成・dev起動で既に実績のある経路を
-/// そのまま使う（`cargo-tauri`バイナリを直接呼ぶ場合の引数規約の不確実性を避ける）
-fn tauri_cli_bin() -> PathBuf {
-	shelf_root().join("node_modules/.bin/tauri")
-}
-
-/// `app/src-tauri`はworkspaceメンバーなので、ビルド成果物はworkspace共有の
-/// `target/`に出力される（`app/src-tauri/target/`ではない。最初の実装で
-/// 誤って後者を仮定し、2026-11-16の実機検証で.appが見つからず失敗した）
-fn workspace_target_dir() -> PathBuf {
-	shelf_root().join("target")
+	else {
+		resource_dir.join("stubs")
+	}
 }
 
 /// PNG画像を、.appの`Resources/icon.icns`として差し替える（sips・iconutilはmac標準）。
@@ -106,91 +75,25 @@ pub fn replace_mac_icon(png: &Path, icns_out: &Path) -> Result<(), StubBuildErro
 	result
 }
 
-/// mac向けuniversal2バイナリの.appを`app`でビルドする。生成のたびに毎回ビルドし直す
-/// （stubのスキーマずれ事故を構造的に防ぐ、という旧ツールの教訓を踏襲）。
-///
-/// ⚠️ 2026-11-16実機検証で判明：`bundle/macos/`配下には.appが残らず（空）、ビルドされた
-/// .appは`bundle/dmg/*.dmg`の中にしか存在しない。そのためここでは一旦dmgをマウントして
-/// 中の.appを一時ディレクトリへ複製し、そのパスを返す（呼び出し側はこれを「テンプレート」
-/// として扱い、さらに書き換えて別のdmgに包み直す）
-pub fn rebuild_mac_universal_app() -> Result<PathBuf, StubBuildError> {
-	let app_dir = shelf_app_dir();
-	let mut cmd = Command::new(tauri_cli_bin());
-	cmd.arg("build").arg("--target").arg("universal-apple-darwin");
-	cmd.env("RUSTC", rustc_bin());
-	if let Some(cargo_bin_dir) = cargo_bin_dir() {
-		let path = std::env::var_os("PATH").unwrap_or_default();
-		let mut new_path = cargo_bin_dir.into_os_string();
-		new_path.push(":");
-		new_path.push(path);
-		cmd.env("PATH", new_path);
+/// 同梱の mac 用スタブ（universal の .app を zip にしたもの）を一時ディレクトリへ展開し、
+/// .app のパスを返す。呼び出し側は、使い終わったら親ディレクトリごと消す
+pub fn unpack_mac_stub(stubs: &Path) -> Result<PathBuf, StubBuildError> {
+	let zip = stubs.join("launcher-mac.zip");
+	if !zip.is_file() {
+		return Err(StubBuildError::BuildFailed(format!("mac向けのランチャー本体が同梱されていない: {}", zip.display())));
 	}
-	cmd.current_dir(&app_dir);
-
-	// 前回のビルドが途中で止まったり、別のビルドと重なったりして残った dmg（`rw.<番号>.….dmg` の作業用ファイルを含む）を消す。
-	// 残っていると、tauri の dmg 作成が「hdiutil: convert failed - ファイルが存在します」で失敗する
-	let dmg_dir = workspace_target_dir().join("universal-apple-darwin/release/bundle/dmg");
-	if let Ok(entries) = std::fs::read_dir(&dmg_dir) {
-		for entry in entries.flatten() {
-			let path = entry.path();
-			if path.extension().and_then(|e| e.to_str()) == Some("dmg") {
-				let _ = std::fs::remove_file(&path);
-			}
-		}
+	let out_dir = std::env::temp_dir().join(format!("shelf_gen_template_{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&out_dir);
+	std::fs::create_dir_all(&out_dir)?;
+	let ditto = Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&zip).arg(&out_dir).status()?;
+	if !ditto.success() {
+		return Err(StubBuildError::BuildFailed("dittoによる本体の展開に失敗した".to_string()));
 	}
-
-	let output = cmd.output()
-		.map_err(|e| StubBuildError::BuildFailed(format!("tauri CLIの起動に失敗（node/npm installが必要かも）: {e}")))?;
-	if !output.status.success() {
-		return Err(StubBuildError::BuildFailed(String::from_utf8_lossy(&output.stderr).to_string()));
-	}
-
-	let dmg_path = std::fs::read_dir(&dmg_dir)
-		.map_err(|e| StubBuildError::BuildFailed(format!("{}: {e}", dmg_dir.display())))?
+	std::fs::read_dir(&out_dir)?
 		.filter_map(|e| e.ok())
 		.map(|e| e.path())
-		.find(|p| p.extension().and_then(|e| e.to_str()) == Some("dmg"))
-		.ok_or_else(|| StubBuildError::BuildFailed(format!("ビルドは成功したはずだがdmgが見つからない: {}", dmg_dir.display())))?;
-
-	extract_app_from_dmg(&dmg_path)
-}
-
-/// ビルド直後のdmgから.appを一時ディレクトリへ取り出す（テンプレートとして複製元に使うため）
-fn extract_app_from_dmg(dmg_path: &Path) -> Result<PathBuf, StubBuildError> {
-	let output = Command::new("/usr/bin/hdiutil").args(["attach", "-nobrowse", "-readonly"]).arg(dmg_path).output()?;
-	if !output.status.success() {
-		return Err(StubBuildError::BuildFailed(format!("hdiutil attachが失敗した: {}", String::from_utf8_lossy(&output.stderr))));
-	}
-	let text = String::from_utf8_lossy(&output.stdout);
-	let mount_line = text.lines().rev().find(|l| l.contains('\t') && l.contains("/Volumes/"))
-		.ok_or_else(|| StubBuildError::BuildFailed("マウントポイントの行が見つからない".to_string()))?;
-	let mut fields = mount_line.split('\t').map(str::trim).filter(|s| !s.is_empty());
-	let device = fields.next().map(str::to_string);
-	let mount_point = fields.last().map(PathBuf::from);
-
-	let result = (|| -> Result<PathBuf, StubBuildError> {
-		let mount_point = mount_point.ok_or_else(|| StubBuildError::BuildFailed("マウントポイントが見つからない".to_string()))?;
-		let app_in_dmg = std::fs::read_dir(&mount_point)?
-			.filter_map(|e| e.ok())
-			.map(|e| e.path())
-			.find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
-			.ok_or_else(|| StubBuildError::BuildFailed("dmg内に.appが見つからない".to_string()))?;
-
-		let out_dir = std::env::temp_dir().join(format!("shelf_gen_template_{}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&out_dir);
-		std::fs::create_dir_all(&out_dir)?;
-		let out_app = out_dir.join(app_in_dmg.file_name().unwrap());
-		let ditto = Command::new("/usr/bin/ditto").arg(&app_in_dmg).arg(&out_app).status()?;
-		if !ditto.success() {
-			return Err(StubBuildError::BuildFailed("dittoによる.appの複製に失敗した".to_string()));
-		}
-		Ok(out_app)
-	})();
-
-	if let Some(device) = device {
-		let _ = Command::new("/usr/bin/hdiutil").args(["detach", &device]).status();
-	}
-	result
+		.find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
+		.ok_or_else(|| StubBuildError::BuildFailed(format!("{}の中に.appが無い", zip.display())))
 }
 
 /// ビルド済みの universal .app に、サークル固有の設定（EmbeddedConfig のJSON）を
@@ -287,11 +190,10 @@ fn mac_readme(volume_name: &str) -> String {
 ")
 }
 
-/// Win向けの事前ビルド済みstubを探す（Windows実機でビルドし、macへコピーして
-/// このパスに配置する。クロスコンパイルは不可）
-pub fn find_win_prebuilt_exe() -> Option<PathBuf> {
-	let candidate = shelf_root().join("gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe");
-	if candidate.exists() { Some(candidate) } else { None }
+/// 同梱の Win 用スタブを探す（Windows でビルドした exe。クロスコンパイルはできない）
+pub fn find_win_stub(stubs: &Path) -> Option<PathBuf> {
+	let candidate = stubs.join("launcher-win.exe");
+	if candidate.is_file() { Some(candidate) } else { None }
 }
 
 /// Winのstub exeの末尾に設定JSONを連結する（shelf_core::footer参照）
@@ -347,12 +249,13 @@ mod tests {
 		std::fs::remove_dir_all(&dir).unwrap();
 	}
 
-	// 重い実機検証（mac universalビルド〜再署名〜dmg化の通し）。`cargo test -- --ignored`で
-	// 明示的に実行する（数分かかる＋`app`のビルドに依存するため、通常のcargo testには含めない）。
+	// 通しの実機検証（本体の展開〜再署名〜dmg化）。`cargo test -- --ignored`で
+	// 明示的に実行する（`npm run build:stubs` で作る本体に依存するため、通常のcargo testには含めない）。
+	#[cfg(target_os = "macos")]
 	#[test]
 	#[ignore]
-	fn rebuild_stamp_resign_and_dmg_the_mac_app_end_to_end() {
-		let app_template = rebuild_mac_universal_app().expect("universalビルドに失敗");
+	fn unpack_stamp_resign_and_dmg_the_mac_app_end_to_end() {
+		let app_template = unpack_mac_stub(&dev_stubs()).expect("先に `npm run build:stubs` が必要");
 		assert!(app_template.exists());
 
 		let dir = std::env::temp_dir().join(format!("shelf_gen_test_e2e_mac_{}", std::process::id()));
@@ -396,19 +299,15 @@ mod tests {
 		assert_eq!(config_on_disk, config_json);
 	}
 
-	#[test]
-	fn find_win_prebuilt_exe_returns_none_when_absent() {
-		// 開発機にWin実機ビルドの配置が無い前提のテスト（CI/開発機の既定状態）
-		let prebuilt = shelf_root().join("gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe");
-		if !prebuilt.exists() {
-			assert!(find_win_prebuilt_exe().is_none());
-		}
+	fn dev_stubs() -> PathBuf {
+		Path::new(env!("CARGO_MANIFEST_DIR")).join("stubs")
 	}
 
 	fn icon_fixture() -> PathBuf {
 		Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/icon.png")
 	}
 
+	#[cfg(target_os = "macos")]
 	#[test]
 	fn replace_mac_icon_produces_a_valid_icns() {
 		let out = std::env::temp_dir().join(format!("shelf_gen_test_icon_{}.icns", std::process::id()));
@@ -419,6 +318,7 @@ mod tests {
 		assert!(bytes.len() > 10_000);
 	}
 
+	#[cfg(target_os = "macos")]
 	#[test]
 	fn replace_mac_icon_rejects_a_non_image() {
 		let dir = std::env::temp_dir().join(format!("shelf_gen_test_icon_bad_{}", std::process::id()));
@@ -430,11 +330,11 @@ mod tests {
 		assert!(err.is_err());
 	}
 
-	/// 実物のWin stub（gen/prebuilt、無ければスキップ）で、アイコンを差し替えても
+	/// 実物のWin stub（stubs/、無ければスキップ）で、アイコンを差し替えても
 	/// PEとして再解析でき、アイコンのリソースが入ったままであること
 	#[test]
 	fn replace_win_icon_keeps_a_parsable_pe_with_new_icon() {
-		let Some(stub) = find_win_prebuilt_exe() else { eprintln!("Win stubが無いのでスキップ"); return; };
+		let Some(stub) = find_win_stub(&dev_stubs()) else { eprintln!("Win stubが無いのでスキップ"); return; };
 		let before = std::fs::read(&stub).unwrap();
 		let after = replace_win_icon(&before, &icon_fixture()).expect("アイコン差し替えに失敗");
 		let image = editpe::Image::parse(after.clone()).expect("差し替え後のexeを再解析できない");
@@ -453,7 +353,7 @@ mod tests {
 		let out = std::env::var("SHELF_TEST_OUT").expect("SHELF_TEST_OUT");
 		let cfg_exe = std::env::var("SHELF_TEST_CONFIG_EXE").expect("SHELF_TEST_CONFIG_EXE");
 		let json = shelf_core::footer::extract_trailing_json(&std::fs::read(cfg_exe).unwrap()).expect("設定が埋め込まれていない");
-		let stub = find_win_prebuilt_exe().expect("Win stubが無い");
+		let stub = find_win_stub(&dev_stubs()).expect("Win stubが無い");
 		stamp_win_exe(&stub, &json, Path::new(&out), Some(&icon_fixture())).expect("生成に失敗");
 	}
 }

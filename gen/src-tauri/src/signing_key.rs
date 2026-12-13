@@ -27,8 +27,10 @@ pub struct SigningKeyInfo {
 }
 
 pub fn key_path() -> io::Result<PathBuf> {
-	let home = std::env::var_os("HOME")
-		.ok_or_else(|| io::Error::other("HOME環境変数が見つからない"))?;
+	// mac は HOME、Windows は USERPROFILE（Windows の HOME は、あっても別の場所を指すことがある）
+	let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+	let home = std::env::var_os(var)
+		.ok_or_else(|| io::Error::other(format!("{var}環境変数が見つからない")))?;
 	Ok(PathBuf::from(home).join(".shelf-gen").join("signing-key.json"))
 }
 

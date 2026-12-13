@@ -41,20 +41,21 @@ config の `winInstallDirName` を設定する（生成ツールはプロジェ�
 `ui/` を直したら `cargo build` をやり直す（`frontendDist` を埋め込む構成のため、JS だけ
 直してアプリを再起動しても古いコードのまま）。
 
-## ランチャーを作る手順
+## 生成ツールのビルドと配布
 
-1. Win機で `npm run build:launcher` し、できた `shelf.exe`（`dist-local/`）を Mac の
-   `gen/prebuilt/x86_64-pc-windows-msvc/` に置く（初回・ランチャー本体を変えたときだけ）
-2. Mac で `npm run dev:generator` を起動
-3. 設定タブ（サークル情報・署名鍵・R2・生成設定）と作品管理タブ（作品）を入力して「ランチャーを生成」。出力先は常にダウンロードフォルダ
-4. 生成後、マニフェストを R2 に公開
-5. できた dmg と exe を配る（GitHub Releases で配る方針。手順は未整備。`TODO.md` 参照）
+利用者向けの入手方法・使い方は `docs/manual.md`。
 
-生成ツールはこのリポジトリが手元にあるMacでしか動かない（生成のたびに `app/` のmacスタブを
-ビルドし直す）ので、dmg 化して配布するものではない。`build:generator` は不要。
-`build:launcher` はスタブ単体の動作確認用で、成果物は `dist-local/`（gitignore済み）に出る。
-Winインストーラー（NSIS exe）から `setting.sn` を抽出して購入者チェックに使うには、生成するMacに
-7-Zip（`brew install sevenzip`）が要る。無いと本体チェックサムによる代替になり、生成ツールの作品カードに警告が出る。
+```sh
+npm run build:generator   # 配布物を dist-local/ に作る（mac: dmg、Windows: setup.exe）
+```
+
+ランチャー本体（スタブ）は、ビルドのときに `gen/src-tauri/stubs/` に作って生成ツールに同梱する（`build:stubs`）。
+Win 向けの本体はクロスコンパイルできないので、mac で手元ビルドするときは、Windows でビルドした `shelf.exe`
+（`npm run build:launcher`）を `gen/prebuilt/x86_64-pc-windows-msvc/` に置いておく。無ければ win 版なしでビルドされる。
+
+配布物は GitHub Actions（`.github/workflows/release.yml`）で作る。`v0.1.0` のようなタグを push すると、
+Windows と mac でビルドして、**下書き**の Release に dmg と setup.exe を置く。中身を確かめてから公開する。
+版を上げるときは、`app/`・`gen/` の `tauri.conf.json` の `version` を合わせる。
 
 ## 生成ツール（開発者向け）
 
@@ -62,7 +63,5 @@ Winインストーラー（NSIS exe）から `setting.sn` を抽出して購入�
 npm run dev:generator
 ```
 
-使い方は `docs/manual.md`「ランチャーに自分のゲームを登録する」参照。署名鍵は
-`~/.shelf-gen/signing-key.json`（リポジトリ外）、Win向けstubは
-`gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe`（.gitignore済み、Windows実機でビルドして
-macへコピーして配置）。
+`dev:generator` は、同梱する本体を作り直してから起動する（`app/` を直した内容が反映される）。
+署名鍵は `~/.shelf-gen/signing-key.json`（リポジトリ外）。

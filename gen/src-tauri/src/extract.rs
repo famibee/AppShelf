@@ -1,7 +1,8 @@
 // インストーラー本体（.dmg/.exe）から、インストールせずに app.asar を取り出す。
-// mac(.dmg)はhdiutilだけで完結する。win(.exe、NSIS)は7-Zipが要る
+// .dmg は、mac では hdiutil、それ以外では 7-Zip で展開する。win(.exe、NSIS)はどのOSでも7-Zipが要る
 // （計画の実装判断参照：生成ツール利用者の作業機に別途用意してもらう。同梱はしない）。
 
+use shelf_core::download::hide_console;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,6 +32,42 @@ impl From<io::Error> for ExtractError {
 /// shelf_core::install.rs の hdiutil attach/detach パターンを踏襲（マウント先の探索・
 /// デバイスノードの取得方法が同じ）
 pub fn extract_app_asar_from_dmg(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+	if cfg!(target_os = "macos") { extract_dmg_with_hdiutil(dmg_path) } else { extract_dmg_with_7z(dmg_path) }
+}
+
+/// hdiutil の無いOS（Windows）向け。dmg の中身がファイルシステムのイメージ1個として
+/// 出てくる場合は、それをもう一度展開する
+fn extract_dmg_with_7z(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+	let seven_z = require_7z()?;
+	let out_dir = temp_extract_dir();
+	std::fs::create_dir_all(&out_dir)?;
+
+	let result = (|| -> Result<Vec<u8>, ExtractError> {
+		let stage1 = out_dir.join("stage1");
+		// dmg 内の「Applications」へのリンクなどで、7-Zip が失敗扱いの終了コードを返すことがある。
+		// 目的の app.asar が取れていれば成功とする
+		let first = run_7z_extract(&seven_z, dmg_path, &stage1);
+		let mut found = find_file_recursive(&stage1, |n| n == "app.asar");
+		if found.is_none() {
+			if let Some(image) = find_file_recursive(&stage1, |n| n.ends_with(".hfs") || n.ends_with(".apfs")) {
+				let stage2 = out_dir.join("stage2");
+				let second = run_7z_extract(&seven_z, &image, &stage2);
+				found = find_file_recursive(&stage2, |n| n == "app.asar");
+				if found.is_none() { second?; }
+			}
+		}
+		let Some(asar) = found else {
+			first?;
+			return Err(ExtractError::NotFound("dmgの展開結果にapp.asarが見つからない".to_string()));
+		};
+		std::fs::read(&asar).map_err(|e| ExtractError::NotFound(format!("{}: {e}", asar.display())))
+	})();
+
+	let _ = std::fs::remove_dir_all(&out_dir);
+	result
+}
+
+fn extract_dmg_with_hdiutil(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 	let output = Command::new("/usr/bin/hdiutil")
 		.args(["attach", "-nobrowse", "-readonly"])
 		.arg(dmg_path)
@@ -76,7 +113,8 @@ fn find_7z_binary() -> Option<PathBuf> {
 	let (which_cmd, candidates): (&str, &[&str]) = ("which", &["7z", "7za", "7zz"]);
 
 	for name in candidates {
-		if let Ok(output) = Command::new(which_cmd).arg(name).output() {
+		let mut cmd = Command::new(which_cmd);
+		if let Ok(output) = hide_console(cmd.arg(name)).output() {
 			if output.status.success() {
 				let path = String::from_utf8_lossy(&output.stdout).lines().next().unwrap_or("").trim().to_string();
 				if !path.is_empty() { return Some(PathBuf::from(path)); }
@@ -89,12 +127,27 @@ fn find_7z_binary() -> Option<PathBuf> {
 		r"C:\Program Files\7-Zip\7z.exe",
 		r"C:\Program Files (x86)\7-Zip\7z.exe",
 	];
+	// Finder から起動したアプリの PATH には Homebrew の場所が入らないので、直接見る
 	#[cfg(target_os = "macos")]
-	let fixed_paths: &[&str] = &["/usr/local/bin/7z", "/opt/homebrew/bin/7z"];
+	let fixed_paths: &[&str] = &["/opt/homebrew/bin/7zz", "/usr/local/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7z"];
 	#[cfg(not(any(windows, target_os = "macos")))]
 	let fixed_paths: &[&str] = &[];
 
 	fixed_paths.iter().map(PathBuf::from).find(|p| p.exists())
+}
+
+fn require_7z() -> Result<PathBuf, ExtractError> {
+	find_7z_binary().ok_or_else(|| ExtractError::ToolMissing(
+		"7-Zip（7z/7za/7zz）が見つからない。インストーラーの展開に必要。\
+		 mac: `brew install sevenzip`（7zz）、Win: 7-Zip公式インストーラーで入れてください".to_string(),
+	))
+}
+
+/// 展開先。同時に複数の展開が走っても重ならないように連番を付ける
+fn temp_extract_dir() -> PathBuf {
+	static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+	let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+	std::env::temp_dir().join(format!("shelf_gen_extract_{}_{seq}", std::process::id()))
 }
 
 /// `dir`以下を再帰的に探し、ファイル名が`predicate`を満たす最初のパスを返す
@@ -116,7 +169,8 @@ fn find_file_recursive(dir: &Path, predicate: impl Fn(&str) -> bool + Copy) -> O
 }
 
 fn run_7z_extract(seven_z: &Path, archive: &Path, out_dir: &Path) -> Result<(), ExtractError> {
-	let output = Command::new(seven_z)
+	let mut cmd = Command::new(seven_z);
+	let output = hide_console(&mut cmd)
 		.arg("x").arg(archive)
 		.arg(format!("-o{}", out_dir.display()))
 		.arg("-y")
@@ -136,12 +190,8 @@ fn run_7z_extract(seven_z: &Path, archive: &Path, out_dir: &Path) -> Result<(), 
 /// （2026-11-17・Win実機で実配布インストーラー6本すべてこの構造だったと確認）。
 /// 一段目を展開→中の`app-*.7z`を探す→二段目を展開、という2段階で取り出す。
 pub fn extract_app_asar_from_nsis_exe(exe_path: &Path) -> Result<Vec<u8>, ExtractError> {
-	let seven_z = find_7z_binary().ok_or_else(|| ExtractError::ToolMissing(
-		"7-Zip（7z/7za/7zz）が見つからない。NSISインストーラーの展開に必要。\
-		 mac: `brew install sevenzip`（7zz）、Win: 7-Zip公式インストーラーで入れてください".to_string(),
-	))?;
-
-	let out_dir = std::env::temp_dir().join(format!("shelf_gen_extract_{}", std::process::id()));
+	let seven_z = require_7z()?;
+	let out_dir = temp_extract_dir();
 	std::fs::create_dir_all(&out_dir)?;
 
 	let result = (|| -> Result<Vec<u8>, ExtractError> {
@@ -188,6 +238,27 @@ mod tests {
 		// 展開失敗になる。どちらにせよ Ok にはならないことだけを確認する
 		let result = extract_app_asar_from_nsis_exe(Path::new("/no/such/installer.exe"));
 		assert!(result.is_err());
+	}
+
+	/// Windows で使う 7-Zip の経路を、mac 上で作った dmg で確かめる（要7-Zip）
+	#[cfg(target_os = "macos")]
+	#[test]
+	#[ignore]
+	fn seven_zip_reads_app_asar_from_hfs_and_apfs_dmg() {
+		let dir = std::env::temp_dir().join(format!("shelf_gen_test_7zdmg_{}", std::process::id()));
+		let res = dir.join("src/Test.app/Contents/Resources");
+		std::fs::create_dir_all(&res).unwrap();
+		std::fs::write(res.join("app.asar"), b"asar-bytes").unwrap();
+		let _ = std::os::unix::fs::symlink("/Applications", dir.join("src/Applications"));
+		for (fs, format) in [("HFS+", "UDZO"), ("APFS", "UDZO"), ("HFS+", "ULFO")] {
+			let dmg = dir.join(format!("{fs}_{format}.dmg"));
+			let made = Command::new("/usr/bin/hdiutil").args(["create", "-fs", fs, "-format", format, "-srcfolder"])
+				.arg(dir.join("src")).arg(&dmg).status().unwrap();
+			assert!(made.success());
+			let got = extract_dmg_with_7z(&dmg);
+			assert_eq!(got.map_err(|e| e.to_string()).as_deref(), Ok(&b"asar-bytes"[..]), "{fs} {format}");
+		}
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 
 	/// 実配布dmgでの抽出確認（手動）。

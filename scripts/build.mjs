@@ -1,38 +1,29 @@
-// Shelfのビルド。成果物を dist-local/ へコピーする（OSごとに作るものが違う）。
-// 使い方: node scripts/build.mjs launcher|generator   （package.jsonの build:launcher / build:generator から呼ぶ）
-// launcher = app/（ランチャー本体）、generator = gen/（生成ツール）
+// ビルド。配るものは dist-local/ へコピーする。
+// 使い方: node scripts/build.mjs launcher|stubs|generator
+//         （package.json の build:launcher / build:stubs / build:generator から呼ぶ）
+// launcher  = ランチャー本体（app/）の単体ビルド。動作確認用
+// stubs     = 生成ツールに同梱するランチャー本体を gen/src-tauri/stubs/ に作る
+// generator = stubs のあと、配布用の生成ツール（gen/）をビルドする
 //
-// mac: universalでビルドする。コピーするのは app（ランチャーのスタブ単体のdmg。動作確認用）だけ。
-//      gen（生成ツール）はこのリポジトリが手元にあるMacでしか動かず、配布物にならないので
-//      コピーしない（普段は `bun run dev:generator` で足りる。ビルドしたappはtarget/内に残る）。
-//      gen と app の dmg は同じ target/universal-apple-darwin/release/bundle/dmg/ に出るため、
-//      片方をビルドするともう片方が消える点に注意（appはdist-localへ退避して残す）。
-// Win: app（ランチャーのスタブ）だけ。生成ツール（gen）はmac専用（hdiutil等を使う）。
-//      target/release/shelf.exe を dist-local/shelf.exe にコピーする。これを
-//      gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe に置く（Windows実機からmacへコピーする）。
+// Win 向けの本体はクロスコンパイルできない。mac では、Windows でビルドした exe を
+// gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe に置いておくと同梱される。
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const role = process.argv[2];
-const DIRS = { launcher: 'app', generator: 'gen' };
-if (!(role in DIRS)) {
-	console.error('launcher（ランチャー本体）か generator（生成ツール）を指定してください');
+if (!['launcher', 'stubs', 'generator'].includes(role)) {
+	console.error('launcher（ランチャー本体）・stubs（同梱する本体）・generator（生成ツール）のどれかを指定してください');
 	process.exit(1);
 }
-const target = DIRS[role];	// 以降は app / gen（ディレクトリ名）で扱う
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 if (!isMac && !isWin) {
 	console.error('mac か Windows で実行してください');
-	process.exit(1);
-}
-if (isWin && target === 'gen') {
-	console.error('生成ツール（generator）はmac専用です。Windowsでビルドするのはランチャー本体（launcher）だけです。');
 	process.exit(1);
 }
 
@@ -44,38 +35,67 @@ if (isMac) {
 	env.RUSTC = join(cargoBin, 'rustc');
 }
 
-const tauriBin = join(root, 'node_modules', '.bin', isWin ? 'tauri.cmd' : 'tauri');
-const args = ['build'];
-if (isMac) args.push('--target', 'universal-apple-darwin');
-const r = spawnSync(tauriBin, args, { cwd: join(root, target), env, stdio: 'inherit', shell: isWin });
-if (r.status !== 0) process.exit(r.status ?? 1);
-
+const releaseDir = isMac
+	? join(root, 'target', 'universal-apple-darwin', 'release')
+	: join(root, 'target', 'release');
 const out = join(root, 'dist-local');
-mkdirSync(out, { recursive: true });
-const copied = [];
-if (isMac && target === 'app') {
-	const dmgDir = join(root, 'target', 'universal-apple-darwin', 'release', 'bundle', 'dmg');
-	const prefix = 'Shelf_';
-	for (const f of readdirSync(dmgDir)) {
-		if (f.startsWith(prefix) && f.endsWith('_universal.dmg')) {
-			copyFileSync(join(dmgDir, f), join(out, f));
-			copied.push(f);
-		}
+const stubs = join(root, 'gen', 'src-tauri', 'stubs');
+
+function run(cmd, args, options = {}) {
+	const r = spawnSync(cmd, args, { env, stdio: 'inherit', ...options });
+	if (r.status !== 0) process.exit(r.status ?? 1);
+}
+
+function tauriBuild(dir, extra = []) {
+	const bin = join(root, 'node_modules', '.bin', isWin ? 'tauri.cmd' : 'tauri');
+	const args = ['build', ...(isMac ? ['--target', 'universal-apple-darwin'] : []), ...extra];
+	// Win の .cmd はシェル経由でしか起動できない。パスの空白に備えて引用符で囲む
+	run(isWin ? `"${bin}"` : bin, args, { cwd: join(root, dir), shell: isWin });
+}
+
+// dir 内で suffix に合うファイルを、name にして dist-local/ へコピーする
+function publish(dir, suffix, name) {
+	const found = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(suffix)) : [];
+	if (found.length === 0) {
+		console.error(`成果物が見つかりません: ${join(dir, `*${suffix}`)}`);
+		process.exit(1);
 	}
-} else if (isWin) {
-	const exe = join(root, 'target', 'release', 'shelf.exe');
-	if (existsSync(exe)) {
-		copyFileSync(exe, join(out, 'shelf.exe'));
-		copied.push('shelf.exe');
+	mkdirSync(out, { recursive: true });
+	// 版を上げる前の古いファイルが残っていても、いちばん新しい版を取る
+	found.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	copyFileSync(join(dir, found.at(-1)), join(out, name));
+	console.log(`出力: ${join(out, name)}`);
+}
+
+function buildStubs() {
+	mkdirSync(stubs, { recursive: true });
+	const winStub = join(stubs, 'launcher-win.exe');
+	rmSync(winStub, { force: true });	// 古いものを同梱しない
+	if (isMac) {
+		tauriBuild('app', ['--bundles', 'app']);
+		const zip = join(stubs, 'launcher-mac.zip');
+		rmSync(zip, { force: true });
+		run('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(releaseDir, 'bundle', 'macos', 'Shelf.app'), zip]);
+		const prebuilt = join(root, 'gen', 'prebuilt', 'x86_64-pc-windows-msvc', 'shelf.exe');
+		if (existsSync(prebuilt)) copyFileSync(prebuilt, winStub);
+		else console.warn(`Win 向けの本体が無いので、同梱しません: ${prebuilt}`);
+	} else {
+		tauriBuild('app', ['--no-bundle']);
+		copyFileSync(join(releaseDir, 'shelf.exe'), winStub);
 	}
 }
-if (copied.length === 0 && target === 'gen') {
-	console.log('生成ツールのビルド完了（dist-localへのコピーなし）。target/ 内の .app / .dmg を参照');
-	process.exit(0);
+
+if (role === 'launcher') {
+	tauriBuild('app');
+	if (isMac) publish(join(releaseDir, 'bundle', 'dmg'), '_universal.dmg', 'launcher-stub_universal.dmg');
+	else publish(releaseDir, 'shelf.exe', 'shelf.exe');
+} else {
+	buildStubs();
+	if (role === 'generator') {
+		tauriBuild('gen');
+		const { version } = JSON.parse(readFileSync(join(root, 'gen', 'src-tauri', 'tauri.conf.json'), 'utf8'));
+		// GitHub の Releases は、ファイル名の非ASCII文字を落とすので、英字の名前にする
+		if (isMac) publish(join(releaseDir, 'bundle', 'dmg'), `_${version}_universal.dmg`, `launcher-generator_${version}_universal.dmg`);
+		else publish(join(releaseDir, 'bundle', 'nsis'), `_${version}_x64-setup.exe`, `launcher-generator_${version}_x64-setup.exe`);
+	}
 }
-if (copied.length === 0) {
-	console.error('成果物が見つかりません（ビルド出力の場所を確認してください）');
-	process.exit(1);
-}
-console.log(`出力: ${out}`);
-for (const f of copied) console.log(`  ${f}`);
