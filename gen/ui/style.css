@@ -165,6 +165,7 @@ legend { color: var(--text-dim); font-size: 12px; padding: 0 4px; }
 .installerHead .check { color: var(--text-dim); flex: 1; }
 .installerList .publish { margin-top: 3px; }
 .installerList .publish .url { color: var(--text-dim); overflow-wrap: anywhere; }
+.installerList .publish .url.unpublished { color: #d99a00; }
 
 pre#generateLog {
 	background: var(--card-bg);

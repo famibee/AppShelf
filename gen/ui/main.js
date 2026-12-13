@@ -570,6 +570,22 @@ async function cancelPublish(app, node, entry) {
 	scheduleSaveState();
 }
 
+function unpublishedText(app, os) {
+	return (app.pendingDeletes || []).some((d) => d.os === os) ? '公開取り消し中（R2へ未アップロード）' : 'R2へ未アップロード';
+}
+
+// 「2. 生成」「3. 公開」の確認欄に出す、未アップロードの最新版
+function unpublishedRows() {
+	const rows = [];
+	for (const a of apps) {
+		for (const os of ['mac', 'win']) {
+			if (!a[os].path || a[os].url) continue;
+			rows.push({level: 'warn', text: `${a.displayName || a.appId || '（名称未設定）'}: ${os}の最新版が${unpublishedText(a, os)}。このOS向けは配布されません`, step: 'apps', appId: a.id});
+		}
+	}
+	return rows;
+}
+
 const uploadStatus = new Map();	// `app.id:os` -> アップロードの経過・結果
 
 function renderInstallers(app, node) {
@@ -596,10 +612,11 @@ function renderInstallers(app, node) {
 		const latest = app[entry.os] === entry;
 		const li = el(list, 'li');
 		const head = el(li, 'div', 'installerHead');
-		el(head, 'span', 'name', entry.path ? basename(entry.path) : '（ファイル不明の記録）').title = entry.path;
+		// ファイル名は最新版だけに出す。過去版はOS・版・archで足りる（パスはマウスを乗せると出る）
+		if (latest || !entry.path) el(head, 'span', 'name', entry.path ? basename(entry.path) : '（ファイル不明の記録）').title = entry.path;
 		if (entry.path) {
-			el(head, 'span', 'tag', `${entry.os} ${entry.version || '版不明'}${entry.trial ? ' 体験版' : ''} ${entry.arch}`);
-			el(head, 'span', latest ? 'tag latest' : 'tag', latest ? '最新版（配布する）' : '過去版');
+			el(head, 'span', 'tag', `${entry.os} ${entry.version || '版不明'}${entry.trial ? ' 体験版' : ''} ${entry.arch}`).title = entry.path;
+			if (latest) el(head, 'span', 'tag latest', '最新版（配布する）');
 		}
 		const check = !entry.kind ? '確認中…'
 			: !entry.checksum ? '✗ ファイルを読めず、購入者チェックに使えません'
@@ -612,7 +629,8 @@ function renderInstallers(app, node) {
 		const pub = el(li, 'div', 'publish');
 		// setting.snを読めずフォールバックした理由（7-Zip未導入など）は、最新版では見える所に出す
 		if (entry.kind === 'fallback' && entry.error) el(pub, 'div', 'hint', `⚠ setting.snを抽出できなかった理由: ${entry.error}`);
-		el(pub, 'div', 'url', entry.url || '未アップロード');
+		// SKYNovel自動更新パッチだけを使う運用もあるので、エラーにはせず警告にとどめる
+		el(pub, 'div', entry.url ? 'url' : 'url unpublished', entry.url || `⚠ ${unpublishedText(app, entry.os)}。このまま生成・公開すると、このOS向けは配布されません`);
 		button(pub, 'R2へアップロード', () => uploadLatest(app, entry.os, node));
 		if (entry.url) button(pub, '公開取り消し', () => cancelPublish(app, node, entry)).title = 'マニフェストから外し、R2のインストーラーも削除する';
 		el(pub, 'span', '', uploadStatus.get(`${app.id}:${entry.os}`) || '');
@@ -1196,7 +1214,7 @@ function generateChecks(appLevels) {
 	else if (lv === 'warn') rows.push({level: 'warn', text: '作品に確認事項があります（左の「1. 作品」を確認）', step: 'apps'});
 	else rows.push({level: 'ok', text: '作品'});
 	if (lastGenerateResult && lastGenerateResult.stale) rows.push({level: 'warn', text: '前回の生成のあとに内容が変わっています。生成し直してください'});
-	return rows;
+	return rows.concat(unpublishedRows());
 }
 
 function publishChecks() {
@@ -1205,7 +1223,7 @@ function publishChecks() {
 	if (!lastGenerateResult) rows.push({level: 'error', text: 'ランチャーが未生成です', step: 'generate'});
 	else if (lastGenerateResult.stale) rows.push({level: 'error', text: '生成のあとに内容が変わっています。生成し直してください', step: 'generate'});
 	else rows.push({level: 'ok', text: '生成済みのマニフェスト'});
-	return rows;
+	return rows.concat(unpublishedRows());
 }
 
 function renderChecks(ul, rows) {
@@ -1222,7 +1240,7 @@ function renderChecks(ul, rows) {
 			b.type = 'button';
 			b.className = 'goto';
 			b.textContent = r.goto ? '設定へ' : '開く';
-			b.addEventListener('click', () => { if (r.goto) showTab(r.goto); else showStep(r.step); });
+			b.addEventListener('click', () => { if (r.goto) showTab(r.goto); else showStep(r.step); if (r.appId) selectApp(r.appId); });
 			li.appendChild(b);
 		}
 		ul.appendChild(li);
