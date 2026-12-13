@@ -508,6 +508,7 @@ async function addInstallers(app, node, paths) {
 			}
 			app.installers = app.installers.filter((e) => e.path !== path);
 			app.installers.push(entry);
+			await dropKnownRecords(app, entry);
 		}
 		catch (e) {
 			failed.push(`${basename(path)}: ${e}`);
@@ -521,11 +522,22 @@ async function addInstallers(app, node, paths) {
 	if (failed.length) notify(`追加できませんでした\n${failed.join('\n')}`);
 }
 
+// 追加したファイルと同じチェックサムの「ファイル不明の記録」は、不明ではなくなったので外す。
+// 本体チェックサムの記録は、追加した行がsetting.snで判定できる場合も、本体を測って突き合わせる
+async function dropKnownRecords(app, added) {
+	const unknown = app.installers.filter((e) => !e.path);
+	if (unknown.length === 0) return;
+	const body = unknown.some((e) => e.kind === 'fallback')
+		? await invoke('installer_checksum', {path: added.path}).catch(() => null) : null;
+	app.installers = app.installers.filter((e) => e.path
+		|| !(e.kind === 'fallback' ? e.checksum === body : added.kind === 'genuine' && e.checksum === added.checksum));
+}
+
 async function removeInstaller(app, node, entry) {
 	const name = entry.path ? basename(entry.path) : 'ファイル不明の記録';
 	const msg = `${name} を一覧から削除しますか？\n\n・この版の購入者チェックは、ランチャーを生成し直して配り直すと外れます`
 		+ (entry.url ? '\n・公開を取り消します。R2のインストーラーは、次にマニフェストをアップロードしたあとで削除します' : '')
-		+ '\n・手元のファイルは消しません';
+		+ (entry.path ? '\n・手元のファイルは消しません' : '\n・元のインストーラーが手元に無い場合、この記録は二度と作れません（同じファイルを「追加」できれば戻せます）');
 	if (!(await askYesNo(msg))) return;
 	if (entry.url) reserveDelete(app, entry);
 	app.installers = app.installers.filter((e) => e !== entry);
