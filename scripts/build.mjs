@@ -47,10 +47,10 @@ function run(cmd, args, options = {}) {
 }
 
 function tauriBuild(dir, extra = []) {
-	const bin = join(root, 'node_modules', '.bin', isWin ? 'tauri.cmd' : 'tauri');
-	const args = ['build', ...(isMac ? ['--target', 'universal-apple-darwin'] : []), ...extra];
-	// Win の .cmd はシェル経由でしか起動できない。パスの空白に備えて引用符で囲む
-	run(isWin ? `"${bin}"` : bin, args, { cwd: join(root, dir), shell: isWin });
+	// CLI の JS を node で直接起動する。node_modules/.bin の中身は、OSと入れ方（npm・bun）で違う
+	const cli = join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
+	const args = [cli, 'build', ...(isMac ? ['--target', 'universal-apple-darwin'] : []), ...extra];
+	run(process.execPath, args, { cwd: join(root, dir) });
 }
 
 // dir 内で suffix に合うファイルを、name にして dist-local/ へコピーする
