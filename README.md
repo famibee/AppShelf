@@ -53,8 +53,9 @@ bun run build:generator   # 配布物を dist-local/ に作る（mac: dmg、Wind
 Win 向けの本体はクロスコンパイルできないので、mac で手元ビルドするときは、Windows でビルドした `shelf.exe`
 （`bun run build:launcher`）を `gen/prebuilt/x86_64-pc-windows-msvc/` に置いておく。無ければ win 版なしでビルドされる。
 
-配布物は GitHub Actions（`.github/workflows/release.yml`）で作る。`v0.1.0` のようなタグを push すると、
-Windows と mac でビルドして、**下書き**の Release に dmg と setup.exe を置く。中身を確かめてから公開する。
+配布物は GitHub Actions（`.github/workflows/release.yml`）で作る。Actions の画面の「Run workflow」
+（または `0.1.0` のような版のタグの push）で Windows と mac のビルドが走り、**下書き**の Release に dmg と setup.exe が置かれる。
+中身を確かめ、タイトル（例: 「v0.1.0: 初回リリース」）を整えてから公開する。
 版を上げるときは、`app/`・`gen/` の `tauri.conf.json` の `version` を合わせる。
 
 ## 生成ツール（開発者向け）
