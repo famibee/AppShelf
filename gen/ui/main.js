@@ -108,7 +108,7 @@ function renderApp(app) {
 		appCardNodes.delete(app.id);
 		patchLevels.delete(app.id);
 		node.remove();
-		if (selectedAppId === app.id) selectApp(apps.length ? apps[0].id : null);
+		if (selectedAppId === app.id) selectApp(null);	// 削除のあとは一覧に戻る
 		scheduleSaveState();
 		refreshMarks();
 	});
@@ -1095,8 +1095,8 @@ async function loadInitialState() {
 	if (!genSettings.manualUrl) { genSettings.manualUrl = DEFAULT_MANUAL_URL; $('manualUrl').value = DEFAULT_MANUAL_URL; scheduleSaveState(); }
 	genSettings.outputDir = await invoke('default_output_dir').catch(() => '');
 	genDirty = true;
-	if (apps.length === 0) addAppCard(newApp());
-	selectApp(apps[0].id);
+	if (apps.length === 0) { addAppCard(newApp()); selectApp(apps[0].id); }
+	else selectApp(null);
 
 	for (const [id, key] of [['circleName', 'name'], ['circleSiteUrl', 'siteUrl'], ['circleSupportUrl', 'supportUrl'], ['circleEmail', 'email']]) {
 		$(id).addEventListener('input', () => { circle[key] = $(id).value; scheduleSaveState(); });
@@ -1163,12 +1163,87 @@ window.__TAURI__.webviewWindow.getCurrentWebviewWindow().onDragDropEvent(async (
 });
 
 
+// --- 作品一覧と並べ替え ---
+// ファイルのドロップ受け付け（onDragDropEvent）が有効な間、WindowsのWebView2ではHTML5のドラッグ＆ドロップが
+// 使えないので、pointerイベントで並べ替える。appsの順が、左ペイン・ランチャーの表示順になる
+let listSig = '';
+let sorting = false;	// ドラッグ中は一覧を作り直さない
+let suppressClick = false;	// ドラッグを終えたときのclickで作品を開かない
+
+function renderAppList(statuses) {
+	if (sorting) return;
+	const rows = apps.map((a) => ({id: a.id, name: a.displayName || a.appId || '（未設定の作品）', icon: a.iconPngBase64 || '', level: statuses.get(a.id).level}));
+	const sig = JSON.stringify(rows);
+	if (sig === listSig) return;
+	listSig = sig;
+	const list = $('appList');
+	list.textContent = '';
+	for (const r of rows) {
+		const li = document.createElement('li');
+		li.dataset.appId = r.id;
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'appRow';
+		const icon = document.createElement(r.icon ? 'img' : 'span');
+		icon.className = 'appIcon';
+		if (r.icon) { icon.src = `data:image/png;base64,${r.icon}`; icon.alt = ''; icon.draggable = false; }
+		const name = document.createElement('span');
+		name.className = 'appName';
+		name.textContent = r.name;
+		const mark = document.createElement('span');
+		mark.className = 'mark';
+		setMark(mark, r.level);
+		b.append(icon, name, mark);
+		b.addEventListener('click', () => { if (!suppressClick) selectApp(r.id); });
+		b.addEventListener('pointerdown', (ev) => startSort(ev, li));
+		li.appendChild(b);
+		list.appendChild(li);
+	}
+}
+
+function startSort(down, li) {
+	if (down.button !== 0 || sorting) return;
+	const list = $('appList');
+	const move = (ev) => {
+		if (!sorting && Math.abs(ev.clientY - down.clientY) < 5) return;
+		sorting = true;
+		li.classList.add('sorting');
+		const before = [...list.children].find((x) => {
+			if (x === li) return false;
+			const r = x.getBoundingClientRect();
+			return ev.clientY < r.top + r.height / 2;
+		}) || null;
+		if (li.nextElementSibling !== before) list.insertBefore(li, before);
+	};
+	const end = () => {
+		window.removeEventListener('pointermove', move);
+		window.removeEventListener('pointerup', end);
+		window.removeEventListener('pointercancel', end);
+		if (!sorting) return;
+		sorting = false;
+		li.classList.remove('sorting');
+		suppressClick = true;
+		setTimeout(() => { suppressClick = false; });
+		const order = [...list.children].map((x) => x.dataset.appId);
+		if (order.some((id, i) => apps[i].id !== id)) {
+			apps = order.map((id) => apps.find((a) => a.id === id));
+			scheduleSaveState();
+		}
+		listSig = '';
+		refreshMarks();
+	};
+	window.addEventListener('pointermove', move);
+	window.addEventListener('pointerup', end);
+	window.addEventListener('pointercancel', end);
+}
+
 // --- 工程のマーク・左ペイン ---
-// 右ペインには選択中の作品1件だけを出す
+// 右ペインには選択中の作品1件だけを出す。未選択（null）なら作品一覧を出す
 let selectedAppId = null;
 function selectApp(id) {
 	selectedAppId = id;
 	for (const [aid, node] of appCardNodes) node.classList.toggle('selected', aid === id);
+	$('appListView').hidden = id !== null;
 	const sel = apps.find((a) => a.id === id);
 	if (sel) checkApp(sel);
 	refreshMarks();
@@ -1252,7 +1327,10 @@ function showStep(step) {
 	document.querySelectorAll('.stepNav > .navItem[data-step]').forEach((b) => b.classList.toggle('active', b.dataset.step === step));
 	document.querySelectorAll('.stepPane').forEach((p) => p.classList.toggle('active', p.id === `pane-${step}`));
 }
-document.querySelectorAll('.stepNav > .navItem[data-step]').forEach((b) => b.addEventListener('click', () => showStep(b.dataset.step)));
+document.querySelectorAll('.stepNav > .navItem[data-step]').forEach((b) => b.addEventListener('click', () => {
+	showStep(b.dataset.step);
+	if (b.dataset.step === 'apps') selectApp(null);	// 「1. 作品」は一覧
+}));
 
 function setMark(el, level) {
 	el.textContent = MARK[level];
@@ -1318,6 +1396,8 @@ function refreshMarks() {
 		publish: !r ? 'none' : r.stale ? 'warn' : r.verifyFailed ? 'error' : r.published ? 'ok' : 'none',
 	};
 	for (const [k, lv] of Object.entries(levels)) setMark(document.querySelector(`[data-mark="${k}"]`), lv);
+
+	renderAppList(statuses);
 
 	// 次にやること
 	let hint = '✓ すべて完了しています';

@@ -239,6 +239,18 @@ details summary { cursor: pointer; opacity: .75; }
 .stepPane h2:first-child { margin-top: 0; }
 h3 { font-size: 13px; margin: 12px 0 4px; }
 
+/* 作品一覧（ドラッグで並べ替え） */
+.appList { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.appRow {
+	width: 100%; margin: 0; padding: 6px 10px; text-align: left;
+	display: flex; align-items: center; gap: 10px;
+	cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.appRow .appIcon { width: 40px; height: 40px; flex: none; border-radius: 8px; object-fit: contain; }
+.appRow span.appIcon { background: var(--border); }
+.appRow .appName { flex: 1; overflow-wrap: anywhere; }
+.appList li.sorting .appRow { cursor: grabbing; border-color: var(--accent); opacity: .7; }
+
 /* ✓ / ⚠ / ✗ / – マーク */
 .mark { display: inline-block; width: 1.3em; text-align: center; font-weight: 700; flex: none; }
 .mark.ok { color: #2e9e5b; }
