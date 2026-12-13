@@ -116,7 +116,9 @@
 			</label>
 			<p class="scanWarnings"></p>
 
-			<label>説明 <input type="text" class="summary" /></label>
+			<label title="package.json の description から取得（空なら doc/prj/prj.json の book.detail）。直すときはそちらを編集">説明
+				<span class="summary"></span>
+			</label>
 			<label><input type="checkbox" class="eventOnly" /> イベント配布のみ（配布サイトへのリンクを出さない）</label>
 			<label>配布先の表示名 <input type="text" class="storeLabel" placeholder="例: DLsite" /></label>
 			<label>配布先URL <input type="text" class="storeUrl" /></label>
@@ -138,10 +140,15 @@
 					実際のapp.asarを確認のうえ手入力してください。
 				</p>
 				</details>
-				<label title="複数可">過去出荷版
-					<button type="button" class="btnPickLegacyInstallers">選択して追加</button>
-				</label>
-				<ul class="legacyInstallerList"></ul>
+			</fieldset>
+
+			<fieldset class="installers">
+				<legend>インストーラー（ランチャー配信・購入者チェック）</legend>
+				<p class="hint">出荷した版の .dmg / .exe をまとめて追加します。OSごとに版が最も大きいもの（体験版 _ex を除く）が「最新版」になり、R2で配布します。それ以外は、過去版の購入者チェックにだけ使います。</p>
+				<button type="button" class="btnAddInstallers">追加</button>
+				<span class="installerStatus"></span>
+				<ul class="installerList"></ul>
+				<p class="osAbsent hint"></p>
 			</fieldset>
 
 			<fieldset class="patch-pane" hidden>
@@ -153,38 +160,6 @@
 					<button type="button" class="btnRecheck">再チェック</button>
 					<span class="baseStatus"></span>
 				</div>
-			</fieldset>
-
-			<fieldset class="os-pane" data-os="mac">
-				<legend>ランチャー配信 mac最新版</legend>
-				<label>インストーラー(.dmg)
-					<input type="text" class="latestPath" readonly />
-					<button type="button" class="btnPickLatest">選択</button>
-				</label>
-				<label>版 <input type="text" class="latestVersion" readonly title="インストーラーのファイル名から自動入力" placeholder="インストーラーを選ぶと自動入力" /></label>
-				<label>arch <input type="text" class="latestArch" value="universal" readonly title="インストーラーのファイル名から自動入力" /></label>
-				<p class="extractNotice hint" hidden></p>
-				<label title="R2アップロード後に自動入力">公開URL <input type="text" class="latestUrl" readonly placeholder="R2アップロード後に自動入力" /></label>
-				<button type="button" class="btnUploadLatest">R2へアップロード</button>
-				<button type="button" class="btnClearLatest" title="この版の公開を取り消す（マニフェストから外し、R2のインストーラーも削除する）">公開取り消し</button>
-				<span class="uploadStatus"></span>
-				<p class="osAbsent hint">未登録：このOS向けは配布しません（ランチャーでは「このOS向けの更新なし」と表示）</p>
-			</fieldset>
-
-			<fieldset class="os-pane" data-os="win">
-				<legend>ランチャー配信 win最新版</legend>
-				<label>インストーラー(.exe)
-					<input type="text" class="latestPath" readonly />
-					<button type="button" class="btnPickLatest">選択</button>
-				</label>
-				<label>版 <input type="text" class="latestVersion" readonly title="インストーラーのファイル名から自動入力" placeholder="インストーラーを選ぶと自動入力" /></label>
-				<label>arch <input type="text" class="latestArch" value="x64" readonly title="インストーラーのファイル名から自動入力" /></label>
-				<p class="extractNotice hint" hidden></p>
-				<label title="R2アップロード後に自動入力">公開URL <input type="text" class="latestUrl" readonly placeholder="R2アップロード後に自動入力" /></label>
-				<button type="button" class="btnUploadLatest">R2へアップロード</button>
-				<button type="button" class="btnClearLatest" title="この版の公開を取り消す（マニフェストから外し、R2のインストーラーも削除する）">公開取り消し</button>
-				<span class="uploadStatus"></span>
-				<p class="osAbsent hint">未登録：このOS向けは配布しません（ランチャーでは「このOS向けの更新なし」と表示）</p>
 			</fieldset>
 
 			<fieldset class="patch-publish" hidden>

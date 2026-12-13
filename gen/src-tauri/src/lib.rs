@@ -25,9 +25,10 @@ async fn select_folder(app: tauri::AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn select_installer_files(app: tauri::AppHandle, ext: String) -> Vec<String> {
+async fn select_installer_files(app: tauri::AppHandle, exts: Vec<String>) -> Vec<String> {
 	let (tx, rx) = std::sync::mpsc::channel();
-	app.dialog().file().add_filter("インストーラー", &[&ext]).pick_files(move |result| { let _ = tx.send(result); });
+	let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+	app.dialog().file().add_filter("インストーラー", &exts).pick_files(move |result| { let _ = tx.send(result); });
 	rx.recv().ok().flatten().unwrap_or_default().into_iter().map(|p| p.to_string()).collect()
 }
 

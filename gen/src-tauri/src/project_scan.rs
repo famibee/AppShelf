@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub struct ProjectScanResult {
 	pub app_name: String,
 	pub app_slug: String,
+	/// 作品の説明（画面では表示のみ）。取得元はread_summary参照
+	pub summary: String,
 	pub crypto: bool,
 	pub icon_png_base64: Option<String>,
 	pub warnings: Vec<String>,
@@ -62,6 +64,17 @@ fn read_package_json(project_folder: &Path) -> Option<serde_json::Value> {
 	serde_json::from_slice(&bytes).ok()
 }
 
+/// 説明は`package.json`の`description`。空ならSKYNovelの`doc/prj/prj.json`の`book.detail`
+fn read_summary(project_folder: &Path, pkg: &serde_json::Value) -> String {
+	let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+	let summary = text(pkg.get("description"));
+	if !summary.is_empty() { return summary; }
+
+	let prj: Option<serde_json::Value> = std::fs::read(project_folder.join("doc/prj/prj.json")).ok()
+		.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+	text(prj.as_ref().and_then(|p| p.pointer("/book/detail")))
+}
+
 pub fn scan_project_folder(project_folder: &Path) -> ProjectScanResult {
 	let mut result = ProjectScanResult::default();
 
@@ -87,6 +100,8 @@ pub fn scan_project_folder(project_folder: &Path) -> ProjectScanResult {
 	if result.app_slug.is_empty() {
 		result.warnings.push("appSlug（package.json.name）が見つからない".to_string());
 	}
+
+	result.summary = read_summary(project_folder, &pkg);
 
 	result.crypto = project_folder.join("doc_crypto/prj").is_dir()
 		|| project_folder.join("doc/crypto_prj").is_dir();
@@ -328,6 +343,21 @@ mod tests {
 		assert_eq!(result.app_slug, "my-game");
 		assert!(result.crypto);
 		assert!(result.icon_png_base64.is_none());
+
+		std::fs::remove_dir_all(&dir).unwrap();
+	}
+
+	#[test]
+	fn scan_project_folder_reads_summary_from_package_json_then_prj_json() {
+		let dir = std::env::temp_dir().join(format!("shelf_gen_test_scan_summary_{}", std::process::id()));
+		std::fs::create_dir_all(dir.join("doc/prj")).unwrap();
+		std::fs::write(dir.join("doc/prj/prj.json"), r#"{"book":{"detail":"prjの説明"}}"#).unwrap();
+
+		std::fs::write(dir.join("package.json"), r#"{"name":"my-game","description":"pkgの説明"}"#).unwrap();
+		assert_eq!(scan_project_folder(&dir).summary, "pkgの説明");
+
+		std::fs::write(dir.join("package.json"), r#"{"name":"my-game"}"#).unwrap();
+		assert_eq!(scan_project_folder(&dir).summary, "prjの説明");
 
 		std::fs::remove_dir_all(&dir).unwrap();
 	}

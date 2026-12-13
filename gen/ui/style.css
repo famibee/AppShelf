@@ -134,7 +134,8 @@ code {
 
 /* 幅いっぱいに置くもの */
 .appBar, .app-card > .scanWarnings, .app-card > label:has(> input[type="checkbox"]),
-.app-card > fieldset:not(.os-pane), .app-card > label:has(> .projectFolder) { grid-column: 1 / -1; }
+.app-card > label:has(> .summary),
+.app-card > fieldset, .app-card > label:has(> .projectFolder) { grid-column: 1 / -1; }
 
 .appBar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .appBar .appMarkNote { flex: 1; font-size: 12px; color: var(--text-dim); }
@@ -152,7 +153,18 @@ fieldset {
 
 legend { color: var(--text-dim); font-size: 12px; padding: 0 4px; }
 
-.legacyInstallerList { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+.summary { color: var(--text); white-space: pre-line; }
+.summary:empty::after { content: "（description がありません）"; color: var(--text-dim); }
+
+.installerList { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; }
+.installerList li { border-top: 1px solid var(--border); padding: 4px 0; }
+.installerHead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.installerHead .name { font-weight: 600; overflow-wrap: anywhere; }
+.installerHead .tag { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
+.installerHead .tag.latest { border-color: var(--accent); color: var(--accent); }
+.installerHead .check { color: var(--text-dim); flex: 1; }
+.installerList .publish { margin-top: 3px; }
+.installerList .publish .url { color: var(--text-dim); overflow-wrap: anywhere; }
 
 pre#generateLog {
 	background: var(--card-bg);
@@ -204,10 +216,7 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bord
 
 details.advanced, details.settingSnDetails { margin: 4px 0; font-size: 12px; }
 details summary { cursor: pointer; opacity: .75; }
-input[readonly].latestVersion, input[readonly].latestArch { opacity: .75; }
-
-.os-pane.os-absent { opacity: .75; }
-.os-pane .osAbsent { margin: 4px 0 0; }
+.installers .osAbsent { margin: 4px 0 0; white-space: pre-line; }
 
 /* --- 2ペイン（左: 工程、右: 詳細） --- */
 .split { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }

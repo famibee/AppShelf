@@ -160,3 +160,5 @@ footer nav a { color: var(--text-dim); text-decoration: none; }
 footer nav a:hover { text-decoration: underline; }
 
 [hidden] { display: none !important; }
+
+.cardSummary { white-space: pre-line; }

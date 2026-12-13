@@ -59,12 +59,16 @@ function newApp() {
 		storeLabel: '', storeUrl: '',
 		settingSnFileName: 'setting.sn', crypto: false,
 		iconPngBase64: '',
-		checksumSetting: [], checksumInstaller: [],
 		pendingDeletes: [],	// 公開取り消し済みで、マニフェスト再公開後にR2から消すもの [{os, prefix, seq}]
-		legacyInstallers: [],	// [{path, kind: 'genuine'|'fallback'}]
-		mac: {path: '', version: '', arch: 'universal', sha256: '', size: 0, url: ''},
-		win: {path: '', version: '', arch: 'x64', sha256: '', size: 0, url: ''},
+		// [{path, os, version, arch, trial, kind: 'genuine'|'fallback', checksum, error, sha256, size, mtimeMs, url}]
+		installers: [],
+		mac: emptyLatest('mac'),	// syncLatestが、installersの中の最新版の行そのものを指させる
+		win: emptyLatest('win'),
 	};
+}
+
+function emptyLatest(os) {
+	return {path: '', version: '', arch: os === 'mac' ? 'universal' : 'x64', sha256: '', size: 0, url: ''};
 }
 
 function basename(path) {
@@ -82,7 +86,7 @@ function renderApp(app) {
 		el.value = app[prop] ?? '';
 		el.addEventListener(event, () => { app[prop] = el.value; scheduleSaveState(); });
 	};
-	bind('.summary', 'summary');
+	node.querySelector('.summary').textContent = app.summary;
 	bind('.storeLabel', 'storeLabel');
 	bind('.storeUrl', 'storeUrl');
 	bind('.settingSnFileName', 'settingSnFileName');
@@ -94,19 +98,10 @@ function renderApp(app) {
 	node.querySelector('.cryptoNotice').hidden = !app.crypto;
 	node.querySelector('.projectFolder').value = app.projectFolder || '';
 
-	renderLegacyInstallerList(node, app);
-	for (const os of ['mac', 'win']) {
-		const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-		pane.querySelector('.latestPath').value = app[os].path;
-		pane.querySelector('.latestVersion').value = app[os].version;
-		pane.querySelector('.latestArch').value = app[os].arch;
-		pane.querySelector('.latestUrl').value = app[os].url;
-	}
-
+	renderInstallers(app, node);
 	node.querySelector('.btnRecheck').addEventListener('click', () => refreshPatchPane(app, node));
 	node.querySelector('.btnUnpublishPatch').addEventListener('click', () => unpublishPatch(app, node));
 	refreshPatchPane(app, node);
-	updateOsAbsent(app, node);
 
 	node.querySelector('.btn-remove-app').addEventListener('click', () => {
 		apps = apps.filter((a) => a.id !== app.id);
@@ -124,28 +119,10 @@ function renderApp(app) {
 		await applyProjectFolder(app, node, path);
 	});
 
-	node.querySelector('.btnPickLegacyInstallers').addEventListener('click', async () => {
-		const macPaths = await invoke('select_installer_files', {ext: 'dmg'});
-		const winPaths = await invoke('select_installer_files', {ext: 'exe'});
-		for (const path of [...macPaths, ...winPaths]) {
-			await addLegacyInstaller(app, path, node);
-		}
-		scheduleSaveState();
+	node.querySelector('.btnAddInstallers').addEventListener('click', async () => {
+		const paths = await invoke('select_installer_files', {exts: ['dmg', 'exe']});
+		await addInstallers(app, node, paths);
 	});
-
-	for (const os of ['mac', 'win']) {
-		const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-		pane.querySelector('.btnPickLatest').addEventListener('click', async () => {
-			const path = await invoke('select_installer_files', {ext: os === 'mac' ? 'dmg' : 'exe'});
-			if (!path || path.length === 0) return;
-			await setLatestInstaller(app, os, path[0], node);
-			scheduleSaveState();
-		});
-		pane.querySelector('.btnUploadLatest').addEventListener('click', async () => {
-			await uploadLatest(app, os, node);
-		});
-		pane.querySelector('.btnClearLatest').addEventListener('click', () => cancelOsPublish(app, os, node));
-	}
 
 	return node;
 }
@@ -161,6 +138,8 @@ async function applyProjectFolder(app, node, path) {
 	app.appSlug = scan.appSlug;
 	app.crypto = scan.crypto;
 	app.iconPngBase64 = scan.iconPngBase64 || '';
+	app.summary = scan.summary;
+	node.querySelector('.summary').textContent = app.summary;
 	node.querySelector('.projectFolder').value = path;
 	node.querySelector('.cryptoNotice').hidden = !app.crypto;
 	if (scan.settingSnFileNameGuess) {
@@ -463,178 +442,280 @@ async function publishPatch(app, node) {
 	}
 }
 
-// 公開取り消し: この版を配布しない状態に戻す。
-// R2のインストーラーは、マニフェストを再公開（外したOSの入ったランチャー再生成→アップロード）した「後」に削除する。
-// 先に消すと、古いマニフェストを読む配布済みランチャーの更新が、消えたファイルを取りに行って失敗するため
-async function cancelOsPublish(app, os, node) {
-	const label = os === 'mac' ? 'mac' : 'win';
-	const published = !!app[os].url;
-	const msg = published
-		? `${app.displayName || app.appId} の${label}版の公開を取り消しますか？\n\n・マニフェストから${label}版を外します（ランチャーを生成し直し、マニフェストをアップロードしたとき反映）\n・R2のインストーラーは、そのマニフェスト公開のあとで削除します`
-		: `${label}版の選択を取り消しますか？`;
-	if (!(await askYesNo(msg))) return;
-	if (published) {
-		// 削除対象の階層は公開URLから取る（slugが後で変わっても、実際に上げた場所を指せる）
-		const m = app[os].url.match(/\/(games\/[^/]+\/(?:mac|win)\/)/);
-		const prefix = m ? m[1] : (app.appSlug ? `games/${app.appSlug}/${os}/` : null);
-		if (!prefix) { notify('R2の削除対象を特定できませんでした。設定タブの「R2のアップロード済み一覧」から手で削除してください'); }
-		else {
-			cancelSeq += 1;
-			app.pendingDeletes = (app.pendingDeletes || []).filter((d) => d.os !== os);
-			app.pendingDeletes.push({os, prefix, seq: cancelSeq});
+// --- インストーラー一覧 ---
+// 追加したファイルを1つの一覧で持つ。OSごとに版が最も大きい行（体験版を除く）が最新版で、R2で配布する。
+// 購入者チェックのチェックサムは全ての行から作る（行を削除すれば、その版はチェックの対象から外れる）
+
+function installerEntry(path, saved = {}) {
+	const fname = basename(path);
+	const ver = fname.match(/(\d+\.\d+(?:\.\d+)?)/);
+	const arch = fname.match(/(universal|arm64|aarch64|x86_64|x64|ia32)/i);
+	const os = /\.dmg$/i.test(fname) ? 'mac' : 'win';
+	// 版・archは実ファイルと食い違うと更新判定を誤るので、ファイル名から読む（編集欄は無い）
+	return {
+		...emptyLatest(os), path, os,
+		version: ver ? ver[1] : '',
+		arch: arch ? ({aarch64: 'arm64', x86_64: 'x64'}[arch[1].toLowerCase()] || arch[1].toLowerCase()) : emptyLatest(os).arch,
+		trial: /_ex\.[^.]+$/i.test(fname),
+		...saved,
+	};
+}
+
+function compareVersion(a, b) {
+	const x = a.split('.').map(Number), y = b.split('.').map(Number);
+	for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+	return 0;
+}
+
+// 版が最も大きい行。同じ版が複数あれば、後から追加したほう
+function latestOf(app, os) {
+	return app.installers.filter((e) => e.os === os && e.version && !e.trial)
+		.reduce((best, e) => (!best || compareVersion(e.version, best.version) >= 0 ? e : best), null);
+}
+
+// app.mac／app.winを最新版の行に合わせる。配布にはファイル全体のハッシュが要るので、無ければ測る
+async function syncLatest(app) {
+	for (const os of ['mac', 'win']) {
+		const entry = latestOf(app, os);
+		app[os] = entry || emptyLatest(os);
+		if (entry && !entry.sha256) {
+			const info = await invoke('file_info', {path: entry.path}).catch(() => null);
+			if (info) Object.assign(entry, {sha256: info.sha256, size: info.size, mtimeMs: info.mtimeMs});
 		}
 	}
-	const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-	app[os] = {path: '', version: '', arch: os === 'mac' ? 'universal' : 'x64', sha256: '', size: 0, url: ''};
-	pane.querySelector('.latestPath').value = '';
-	pane.querySelector('.latestVersion').value = '';
-	pane.querySelector('.latestArch').value = app[os].arch;
-	pane.querySelector('.latestUrl').value = '';
-	pane.querySelector('.uploadStatus').textContent = '';
-	pane.querySelector('.extractNotice').hidden = true;
-	updateOsAbsent(app, node);
+}
+
+async function readChecksum(app, entry) {
+	const result = await extractChecksumFor(entry.path, app.settingSnFileName);
+	Object.assign(entry, {kind: result.kind, checksum: result.checksum, error: result.error || ''});
+}
+
+const installerBusy = new Map();	// app.id -> 読み込み中の表示
+async function addInstallers(app, node, paths) {
+	const failed = [];
+	for (const path of paths || []) {
+		installerBusy.set(app.id, `読み込み中: ${basename(path)}`);
+		renderInstallers(app, node);
+		try {
+			const entry = installerEntry(path);
+			await readChecksum(app, entry);
+			// 同じファイルの追加し直しは、行を置き換える。サイズと更新時刻が同じ（作り直していない）ときだけ、公開URLなどを引き継ぐ
+			const before = app.installers.find((e) => e.path === path);
+			const st = before && await invoke('file_stat', {path}).catch(() => null);
+			if (st && st.size === before.size && st.mtimeMs === before.mtimeMs) {
+				const {sha256, size, mtimeMs, url} = before;
+				Object.assign(entry, {sha256, size, mtimeMs, url});
+			}
+			app.installers = app.installers.filter((e) => e.path !== path);
+			app.installers.push(entry);
+		}
+		catch (e) {
+			failed.push(`${basename(path)}: ${e}`);
+		}
+	}
+	await syncLatest(app);
+	installerBusy.delete(app.id);
+	renderInstallers(app, node);
+	scheduleSaveState();
+	checkApp(app);
+	if (failed.length) notify(`追加できませんでした\n${failed.join('\n')}`);
+}
+
+async function removeInstaller(app, node, entry) {
+	const name = entry.path ? basename(entry.path) : 'ファイル不明の記録';
+	const msg = `${name} を一覧から削除しますか？\n\n・この版の購入者チェックは、ランチャーを生成し直して配り直すと外れます`
+		+ (entry.url ? '\n・公開を取り消します。R2のインストーラーは、次にマニフェストをアップロードしたあとで削除します' : '')
+		+ '\n・手元のファイルは消しません';
+	if (!(await askYesNo(msg))) return;
+	if (entry.url) reserveDelete(app, entry);
+	app.installers = app.installers.filter((e) => e !== entry);
+	await syncLatest(app);
+	renderInstallers(app, node);
+	scheduleSaveState();
+	checkApp(app);
+}
+
+// R2のインストーラーは、マニフェストを再公開した「後」に削除する。
+// 先に消すと、古いマニフェストを読む配布済みランチャーの更新が、消えたファイルを取りに行って失敗するため
+function reserveDelete(app, entry) {
+	// 削除対象の階層は公開URLから取る（slugが後で変わっても、実際に上げた場所を指せる）
+	const m = entry.url.match(/\/(games\/[^/]+\/(?:mac|win)\/)/);
+	const prefix = m ? m[1] : (app.appSlug ? `games/${app.appSlug}/${entry.os}/` : null);
+	if (!prefix) { notify('R2の削除対象を特定できませんでした。設定タブの「R2のアップロード済み一覧」から手で削除してください'); return; }
+	cancelSeq += 1;
+	app.pendingDeletes = (app.pendingDeletes || []).filter((d) => d.os !== entry.os);
+	app.pendingDeletes.push({os: entry.os, prefix, seq: cancelSeq});
+}
+
+// 公開取り消し: この版を配布しない状態に戻す（一覧には残す）
+async function cancelPublish(app, node, entry) {
+	const label = entry.os;
+	if (!(await askYesNo(`${app.displayName || app.appId} の${label}版の公開を取り消しますか？\n\n・マニフェストから${label}版を外します（ランチャーを生成し直し、マニフェストをアップロードしたとき反映）\n・R2のインストーラーは、そのマニフェスト公開のあとで削除します`))) return;
+	reserveDelete(app, entry);
+	entry.url = '';
+	uploadStatus.delete(`${app.id}:${entry.os}`);
+	renderInstallers(app, node);
 	scheduleSaveState();
 }
 
-// そのOSの最新版が未登録（＝配布しない）ときの説明を出し、クリア・アップロードのボタンを出し分ける
-function updateOsAbsent(app, node) {
-	for (const os of ['mac', 'win']) {
-		const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-		const absent = !app[os].path && !app[os].url;
-		const pending = (app.pendingDeletes || []).some((d) => d.os === os);
-		const hint = pane.querySelector('.osAbsent');
-		hint.hidden = !absent;
-		hint.textContent = pending
-			? '公開取り消し済み：ランチャーを生成し直してマニフェストをアップロードすると、R2のインストーラーも削除されます'
-			: '未登録：このOS向けは配布しません（ランチャーでは「このOS向けの更新なし」と表示）';
-		pane.querySelector('.btnClearLatest').hidden = absent;
-		pane.classList.toggle('os-absent', absent);
-	}
-}
+const uploadStatus = new Map();	// `app.id:os` -> アップロードの経過・結果
 
-async function addLegacyInstaller(app, path, node) {
-	const result = await extractChecksumFor(path, app.settingSnFileName);
-	if (result.kind === 'genuine') {
-		if (!app.checksumSetting.includes(result.checksum)) app.checksumSetting.push(result.checksum);
-	}
-	else {
-		if (!app.checksumInstaller.includes(result.checksum)) app.checksumInstaller.push(result.checksum);
-	}
-	app.legacyInstallers.push({path, kind: result.kind, error: result.error || ''});
-	renderLegacyInstallerList(node, app);
-}
-
-function renderLegacyInstallerList(node, app) {
-	const list = node.querySelector('.legacyInstallerList');
+function renderInstallers(app, node) {
+	if (!node) return;
+	node.querySelector('.installerStatus').textContent = installerBusy.get(app.id) || '';
+	node.querySelector('.btnAddInstallers').disabled = installerBusy.has(app.id);
+	const list = node.querySelector('.installerList');
 	list.textContent = '';
-	for (const entry of app.legacyInstallers) {
-		const li = document.createElement('li');
-		const label = entry.kind === 'genuine' ? '✓ setting.sn確認済み' : 'ℹ フォールバック（本体チェックサムで判定。購入者には「確認が必要」と出る）';
-		li.textContent = `${basename(entry.path)} — ${label}`;
-		if (entry.error) li.title = entry.error;
-		list.appendChild(li);
-	}
-}
+	const el = (parent, tag, cls, text) => {
+		const e = document.createElement(tag);
+		if (cls) e.className = cls;
+		if (text !== undefined) e.textContent = text;
+		parent.appendChild(e);
+		return e;
+	};
+	const button = (parent, text, onClick) => {
+		const b = el(parent, 'button', '', text);
+		b.type = 'button';
+		b.addEventListener('click', onClick);
+		return b;
+	};
+	const sorted = [...app.installers].sort((a, b) => compareVersion(b.version, a.version) || a.os.localeCompare(b.os));
+	for (const entry of sorted) {
+		const latest = app[entry.os] === entry;
+		const li = el(list, 'li');
+		const head = el(li, 'div', 'installerHead');
+		el(head, 'span', 'name', entry.path ? basename(entry.path) : '（ファイル不明の記録）').title = entry.path;
+		if (entry.path) {
+			el(head, 'span', 'tag', `${entry.os} ${entry.version || '版不明'}${entry.trial ? ' 体験版' : ''} ${entry.arch}`);
+			el(head, 'span', latest ? 'tag latest' : 'tag', latest ? '最新版（配布する）' : '過去版');
+		}
+		const check = !entry.kind ? '確認中…'
+			: !entry.checksum ? '✗ ファイルを読めず、購入者チェックに使えません'
+			: entry.kind === 'genuine' ? '✓ setting.sn確認済み'
+				: 'ℹ 本体チェックサムで判定（購入者には「確認が必要」と出る）';
+		el(head, 'span', 'check', check).title = entry.error || '';
+		button(head, '削除', () => removeInstaller(app, node, entry));
+		if (!latest) continue;
 
-async function setLatestInstaller(app, os, path, node) {
-	await setLatestInstallerInner(app, os, path, node);
-	checkApp(app);
-}
-async function setLatestInstallerInner(app, os, path, node) {
-	const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-	app[os].path = path;
-	app[os].url = '';	// 新しいファイルを選んだら古いURL表示はクリアする
-	pane.querySelector('.latestPath').value = path;
-	pane.querySelector('.latestUrl').value = '';
-
-	// ファイル名（例: sn_sample-1.2.0-x64.dmg）から版とarchを推定して入れる。
-	// 版・archは実ファイルと食い違うと更新判定を誤るので、読み取れたら常に合わせる（編集欄は無い）
-	const fname = basename(path);
-	const ver = fname.match(/(\d+\.\d+(?:\.\d+)?)/);
-	if (ver) {
-		app[os].version = ver[1];
-		pane.querySelector('.latestVersion').value = ver[1];
+		const pub = el(li, 'div', 'publish');
+		// setting.snを読めずフォールバックした理由（7-Zip未導入など）は、最新版では見える所に出す
+		if (entry.kind === 'fallback' && entry.error) el(pub, 'div', 'hint', `⚠ setting.snを抽出できなかった理由: ${entry.error}`);
+		el(pub, 'div', 'url', entry.url || '未アップロード');
+		button(pub, 'R2へアップロード', () => uploadLatest(app, entry.os, node));
+		if (entry.url) button(pub, '公開取り消し', () => cancelPublish(app, node, entry)).title = 'マニフェストから外し、R2のインストーラーも削除する';
+		el(pub, 'span', '', uploadStatus.get(`${app.id}:${entry.os}`) || '');
 	}
-	const archMatch = fname.match(/(universal|arm64|aarch64|x86_64|x64)/i);
-	if (archMatch) {
-		const arch = {aarch64: 'arm64', x86_64: 'x64'}[archMatch[1].toLowerCase()] || archMatch[1].toLowerCase();
-		app[os].arch = arch;
-		pane.querySelector('.latestArch').value = arch;
-	}
-
-	const checksumResult = await extractChecksumFor(path, app.settingSnFileName);
-	if (checksumResult.kind === 'genuine' && !app.checksumSetting.includes(checksumResult.checksum)) {
-		app.checksumSetting.push(checksumResult.checksum);
-	}
-	else if (checksumResult.kind === 'fallback' && !app.checksumInstaller.includes(checksumResult.checksum)) {
-		app.checksumInstaller.push(checksumResult.checksum);
-	}
-	// setting.snを読めずフォールバックした理由（7-Zip未導入など）を見える所に出す
-	const notice = pane.querySelector('.extractNotice');
-	notice.hidden = checksumResult.kind !== 'fallback';
-	notice.textContent = checksumResult.kind === 'fallback'
-		? `⚠ setting.snを抽出できなかったため、購入者チェックは本体チェックサムで代替します（${checksumResult.error}）`
-		: '';
-
-	const info = await invoke('file_info', {path});
-	app[os].sha256 = info.sha256;
-	app[os].size = info.size;
-	app[os].mtimeMs = info.mtimeMs;
 	updateOsAbsent(app, node);
+}
+
+// 配布しないOSと、R2の削除待ちを一覧の下に出す
+function updateOsAbsent(app, node) {
+	const lines = [];
+	for (const os of ['mac', 'win']) {
+		if ((app.pendingDeletes || []).some((d) => d.os === os)) lines.push(`${os}: 公開取り消し済み。ランチャーを生成し直してマニフェストをアップロードすると、R2のインストーラーも削除されます`);
+		else if (!app[os].path) lines.push(`${os}: 最新版が無いので配布しません（ランチャーでは「このOS向けの更新なし」と表示）`);
+	}
+	if (app.installers.length > 0 && app.installers.every((e) => e === app.mac || e === app.win)) {
+		lines.push('過去に出荷した版があれば追加してください（無いと、過去版の購入者には「確認が必要」と出ます）');
+	}
+	node.querySelector('.osAbsent').textContent = lines.join('\n');
+}
+
+// 以前の形式（過去出荷版の一覧・最新版の欄・チェックサムの配列が別々）を、1つの一覧にまとめる
+function toInstallerList(app) {
+	if (app.installers) return;
+	const list = new Map();	// path -> 行
+	for (const old of app.legacyInstallers || []) list.set(old.path, installerEntry(old.path, {kind: '', error: ''}));
+	for (const os of ['mac', 'win']) {
+		const cur = app[os];
+		if (cur && cur.path) list.set(cur.path, installerEntry(cur.path, {...cur, kind: ''}));
+	}
+	app.installers = [...list.values()];
+	delete app.legacyInstallers;
+}
+
+// 以前の形式は行ごとのチェックサムを持たないので、読み直す。どの行にも当たらなかった値は、
+// 消さずに「ファイル不明の記録」の行にして残す（移動・削除したインストーラーの分。要らなければ削除できる）
+async function migrateChecksums(app, node) {
+	if (!app.checksumSetting && !app.checksumInstaller) return;
+	installerBusy.set(app.id, '以前の登録内容を読み直しています…');
+	renderInstallers(app, node);
+	for (const entry of app.installers) {
+		if (entry.checksum) continue;
+		await readChecksum(app, entry).catch((e) => Object.assign(entry, {kind: 'fallback', error: String(e)}));
+		renderInstallers(app, node);
+	}
+	for (const [kind, key] of [['genuine', 'checksumSetting'], ['fallback', 'checksumInstaller']]) {
+		for (const checksum of app[key] || []) {
+			if (app.installers.some((e) => e.kind === kind && e.checksum === checksum)) continue;
+			app.installers.push({...emptyLatest('mac'), path: '', os: 'mac', version: '', trial: false, kind, checksum, error: ''});
+		}
+		delete app[key];
+	}
+	installerBusy.delete(app.id);
+	renderInstallers(app, node);
+	scheduleSaveState();
+}
+
+// 行のチェックサムを集める。読み直しが済むまでは、以前の形式の配列も含める
+function checksums(app, kind, oldKey) {
+	const list = app.installers.filter((e) => e.kind === kind && e.checksum).map((e) => e.checksum);
+	return [...new Set([...(app[oldKey] || []), ...list])].sort();
 }
 
 async function uploadLatest(app, os, node) {
 	await uploadLatestInner(app, os, node);
+	renderInstallers(app, node);
 	checkApp(app);
 }
 async function uploadLatestInner(app, os, node) {
-	const pane = node.querySelector(`.os-pane[data-os="${os}"]`);
-	const status = pane.querySelector('.uploadStatus');
+	const entry = app[os];	// アップロード中に一覧が変わっても、送ったファイルの行に記録する
+	const setStatus = (text) => { uploadStatus.set(`${app.id}:${os}`, text); renderInstallers(app, node); };
 	if (!app.appSlug) { notify('先にプロジェクトフォルダを選んでスキャンしてください'); return; }
-	if (!app[os].path) { notify('先にインストーラーを選んでください'); return; }
+	if (!entry.path) { notify('先にインストーラーを追加してください'); return; }
 
-	status.textContent = 'アップロード中…';
+	setStatus('アップロード中…');
 	try {
 		const config = await invoke('r2_load_config');
-		if (!config || !config.bucket) { notify('先に「設定」タブでR2の設定を保存してください'); status.textContent = ''; return; }
+		if (!config || !config.bucket) { notify('先に「設定」タブでR2の設定を保存してください'); setStatus(''); return; }
 
-		// 選んだ後にインストーラーが作り直されていると、記録済みのハッシュ・サイズが古く、
+		// 追加した後にインストーラーが作り直されていると、記録済みのハッシュ・サイズが古く、
 		// マニフェストと実体が食い違う（Shelfが「ハッシュが一致しない」で止まる）。送る直前に測り直す
-		const info = await invoke('file_info', {path: app[os].path});
-		app[os].sha256 = info.sha256;
-		app[os].size = info.size;
-		app[os].mtimeMs = info.mtimeMs;
+		const info = await invoke('file_info', {path: entry.path});
+		entry.sha256 = info.sha256;
+		entry.size = info.size;
+		entry.mtimeMs = info.mtimeMs;
 
-		const filename = basename(app[os].path);
 		const prefix = `games/${app.appSlug}/${os}/`;
-		const key = `${prefix}${app[os].sha256.slice(0, 16)}/${filename}`;
+		const key = `${prefix}${entry.sha256.slice(0, 16)}/${basename(entry.path)}`;
 
 		const exists = await invoke('r2_object_exists', {config, key});
 		let url;
+		let status;
 		if (exists) {
 			url = await invoke('r2_public_url', {config, key});
-			status.textContent = '✓ スキップ（内容不変）';
+			status = '✓ スキップ（内容不変）';
 		}
 		else {
-			url = await invoke('r2_upload_file', {config, localPath: app[os].path, key});
-			status.textContent = '✓ アップロード完了';
+			url = await invoke('r2_upload_file', {config, localPath: entry.path, key});
+			status = '✓ アップロード完了';
 		}
-		app[os].url = url;
+		entry.url = url;
 		app.pendingDeletes = (app.pendingDeletes || []).filter((d) => d.os !== os);
-		updateOsAbsent(app, node);
-		pane.querySelector('.latestUrl').value = url;
 
 		try {
 			const deleted = await invoke('r2_delete_others_with_prefix', {config, prefix, keepKey: key});
-			if (deleted > 0) status.textContent += `（旧版${deleted}件を削除）`;
+			for (const e of app.installers) if (e !== entry && e.os === os) e.url = '';
+			if (deleted > 0) status += `（旧版${deleted}件を削除）`;
 		}
 		catch (e) {
-			status.textContent += `（旧版の削除に失敗: ${e}）`;
+			status += `（旧版の削除に失敗: ${e}）`;
 		}
+		setStatus(status);
 		scheduleSaveState();
 	}
 	catch (e) {
-		status.textContent = `失敗: ${e}`;
+		setStatus(`失敗: ${e}`);
 	}
 }
 
@@ -663,8 +744,8 @@ function buildRequest() {
 				appName: a.displayName,
 				winInstallDirName: a.winInstallDirName || null,
 				settingSnFileName: a.settingSnFileName,
-				checksumSetting: a.checksumSetting,
-				checksumInstaller: a.checksumInstaller,
+				checksumSetting: checksums(a, 'genuine', 'checksumSetting'),
+				checksumInstaller: checksums(a, 'fallback', 'checksumInstaller'),
 				name: a.displayName,
 				summary: a.summary,
 				iconPngBase64: a.iconPngBase64,
@@ -718,6 +799,7 @@ $('btnGenerate').addEventListener('click', async () => {
 	generating = true;
 	refreshMarks();
 	try {
+		for (const a of apps) await refreshSummary(a);
 		const request = buildRequest();
 		const fpAtStart = fingerprint(request);
 		// 生成が始まった時点の取り消し番号を控える。生成中に取り消されたものは、このマニフェストには反映されていない
@@ -818,7 +900,7 @@ async function problemsBeforePublish() {
 				const info = await invoke('file_info', {path: cur.path}).catch(() => null);
 				if (!info) problems.push(`${name} ${os}: インストーラーを読めません（${cur.path}）`);
 				else if (info.sha256 !== cur.sha256 || info.size !== cur.size) {
-					problems.push(`${name} ${os}: 選択後にインストーラーが作り直されています。選び直して再アップロードし、生成し直してください`);
+					problems.push(`${name} ${os}: 選択後にインストーラーが作り直されています。「追加」で選び直して再アップロードし、生成し直してください`);
 				}
 			}
 		}
@@ -911,7 +993,7 @@ $('btnPublishManifest').addEventListener('click', async () => {
 			}
 			a.pendingDeletes = keep;
 			const node = appCardNodes.get(a.id);
-			if (node) updateOsAbsent(a, node);
+			if (node) renderInstallers(a, node);
 		}
 		scheduleSaveState();
 		lastGenerateResult.published = true;
@@ -974,6 +1056,8 @@ async function loadInitialState() {
 
 		for (const saved of state.apps || []) {
 			for (const d of saved.pendingDeletes || []) cancelSeq = Math.max(cancelSeq, d.seq || 0);
+			toInstallerList(saved);
+			await syncLatest(saved);
 			addAppCard(saved);
 			appCounter = Math.max(appCounter, Number(String(saved.id).split('-')[1]) || 0);
 		}
@@ -994,6 +1078,8 @@ async function loadInitialState() {
 
 	refreshMarks();
 
+	for (const a of apps) await migrateChecksums(a, appCardNodes.get(a.id));
+
 	try {
 		$('signingPublicKey').value = await invoke('load_signing_public_key');
 	}
@@ -1007,7 +1093,7 @@ loadInitialState();
 // --- ドラッグ＆ドロップ ---
 // Tauri（WebView）はドロップされたファイルのパスをDOMのdropイベントでは渡さないため、
 // ウィンドウ側のonDragDropEventを使う。ドロップ位置のカードを探して振り分ける:
-// フォルダ（.dmg/.exe以外）=プロジェクトフォルダ／.dmg/.exe: 最新版ペイン上=その版、それ以外=旧版インストーラー
+// フォルダ（.dmg/.exe以外）=プロジェクトフォルダ／.dmg/.exe=インストーラー一覧へ追加
 function cardAt(position) {
 	const ratio = window.devicePixelRatio || 1;
 	const el = document.elementFromPoint(position.x / ratio, position.y / ratio);
@@ -1033,18 +1119,12 @@ window.__TAURI__.webviewWindow.getCurrentWebviewWindow().onDragDropEvent(async (
 	if (p.type !== 'drop') return;
 	const hit = cardAt(p.position);
 	if (!hit || !hit.app) return;
-	const {app, node, el} = hit;
+	const {app, node} = hit;
 	try {
 		const isInstaller = (x) => /\.(dmg|exe)$/i.test(x);
 		const folders = p.paths.filter((x) => !isInstaller(x));
-		const installers = p.paths.filter(isInstaller);
 		if (folders.length > 0) await applyProjectFolder(app, node, folders[0]);
-		const pane = el.closest('.os-pane');
-		for (const path of installers) {
-			const os = path.toLowerCase().endsWith('.dmg') ? 'mac' : 'win';
-			if (pane && pane.dataset.os === os) await setLatestInstaller(app, os, path, node);
-			else if (!pane) await addLegacyInstaller(app, path, node);
-		}
+		await addInstallers(app, node, p.paths.filter(isInstaller));
 		scheduleSaveState();
 	}
 	catch (e) {
@@ -1077,13 +1157,13 @@ function appStatus(app) {
 	for (const os of ['mac', 'win']) {
 		if (app[os].path && !app[os].url) add('warn', `${os}の最新版がR2へ未アップロード`);
 	}
-	if (!app.mac.path && !app.mac.url && !app.win.path && !app.win.url && !app.eventOnly) {
+	if (!app.mac.path && !app.win.path && !app.eventOnly) {
 		add('warn', 'mac・winとも最新版が未登録');
 	}
 	if (app.mac.version && app.win.version && app.mac.version !== app.win.version) {
 		add('warn', `macの版（${app.mac.version}）とwinの版（${app.win.version}）が違う`);
 	}
-	if (app.legacyInstallers.length === 0) add('warn', '過去出荷版が未登録（購入者チェックが「確認が必要」になる）');
+	if (app.installers.length === 0 && !app.checksumSetting && !app.checksumInstaller) add('warn', 'インストーラーが未登録（購入者チェックが「確認が必要」になる）');
 	// setting.snを抽出できず、インストーラー本体のチェックサムで代替した版（kind: 'fallback'）は、設計どおりの動作なので警告しない
 	for (const text of fileChecks.get(app.id) || []) add('warn', text);
 	// 基本チェック（元・暗号化・main.sn・バンドル・update一式）はShelf更新とパッチの共通の土台なので作品のマークにも出す。
@@ -1228,15 +1308,27 @@ setInterval(refreshMarks, 1500);
 //       更新時刻が未記録の古い記録に限り、一度だけハッシュで確かめて記録する。
 // R2: 記録した公開URLをHEADで1回確かめる（取得できるか・サイズが記録と合うか）。
 // 作品を選んだとき・インストーラーを選び直した/上げたとき・30秒おきに、選択中の作品だけ行う
+async function refreshSummary(app) {
+	if (!app.projectFolder) return;
+	const scan = await invoke('scan_project_folder', {path: app.projectFolder}).catch(() => null);
+	// package.jsonを読めないときは、前に読んだ説明を残す
+	if (!scan || !scan.appSlug || scan.summary === app.summary) return;
+	app.summary = scan.summary;
+	const node = appCardNodes.get(app.id);
+	if (node) node.querySelector('.summary').textContent = app.summary;
+	scheduleSaveState();
+}
+
 const fileChecks = new Map();	// app.id -> 警告文の配列
 const checking = new Set();
 async function checkApp(app) {
 	if (checking.has(app.id)) return;
 	checking.add(app.id);
 	try {
+		await refreshSummary(app);
 		const notes = [];
 		const urls = [];
-		const stale = (os) => notes.push(`${os}: 最新版インストーラーが選択後に作り直されている（選び直して再アップロードが必要）`);
+		const stale = (os) => notes.push(`${os}: 最新版インストーラーが選択後に作り直されている（「追加」で選び直して再アップロードが必要）`);
 		for (const os of ['mac', 'win']) {
 			const o = app[os];
 			if (o.path) {
