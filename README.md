@@ -49,7 +49,7 @@ config の `winInstallDirName` を設定する（生成ツールはプロジェ�
 npm run build:generator   # 配布物を dist-local/ に作る（mac: dmg、Windows: setup.exe）
 ```
 
-ランチャー本体（スタブ）は、ビルドのときに `gen/src-tauri/stubs/` に作って生成ツールに同梱する（`build:stubs`）。
+ランチャー本体（スタブ）は、ビルドのときに `target/stubs/` に作って生成ツールに同梱する（`build:stubs`）。
 Win 向けの本体はクロスコンパイルできないので、mac で手元ビルドするときは、Windows でビルドした `shelf.exe`
 （`npm run build:launcher`）を `gen/prebuilt/x86_64-pc-windows-msvc/` に置いておく。無ければ win 版なしでビルドされる。
 

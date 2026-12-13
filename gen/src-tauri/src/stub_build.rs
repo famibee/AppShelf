@@ -30,7 +30,7 @@ impl From<io::Error> for StubBuildError {
 /// 配布版はアプリのリソースフォルダ内
 pub fn stubs_dir(resource_dir: &Path) -> PathBuf {
 	if cfg!(debug_assertions) {
-		Path::new(env!("CARGO_MANIFEST_DIR")).join("stubs")
+		Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stubs")
 	}
 	else {
 		resource_dir.join("stubs")
@@ -300,7 +300,7 @@ mod tests {
 	}
 
 	fn dev_stubs() -> PathBuf {
-		Path::new(env!("CARGO_MANIFEST_DIR")).join("stubs")
+		stubs_dir(Path::new(""))
 	}
 
 	fn icon_fixture() -> PathBuf {
@@ -330,7 +330,7 @@ mod tests {
 		assert!(err.is_err());
 	}
 
-	/// 実物のWin stub（stubs/、無ければスキップ）で、アイコンを差し替えても
+	/// 実物のWin stub（target/stubs/、無ければスキップ）で、アイコンを差し替えても
 	/// PEとして再解析でき、アイコンのリソースが入ったままであること
 	#[test]
 	fn replace_win_icon_keeps_a_parsable_pe_with_new_icon() {

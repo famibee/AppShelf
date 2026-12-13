@@ -2,7 +2,7 @@
 // 使い方: node scripts/build.mjs launcher|stubs|generator
 //         （package.json の build:launcher / build:stubs / build:generator から呼ぶ）
 // launcher  = ランチャー本体（app/）の単体ビルド。動作確認用
-// stubs     = 生成ツールに同梱するランチャー本体を gen/src-tauri/stubs/ に作る
+// stubs     = 生成ツールに同梱するランチャー本体を target/stubs/ に作る
 // generator = stubs のあと、配布用の生成ツール（gen/）をビルドする
 //
 // Win 向けの本体はクロスコンパイルできない。mac では、Windows でビルドした exe を
@@ -39,7 +39,7 @@ const releaseDir = isMac
 	? join(root, 'target', 'universal-apple-darwin', 'release')
 	: join(root, 'target', 'release');
 const out = join(root, 'dist-local');
-const stubs = join(root, 'gen', 'src-tauri', 'stubs');
+const stubs = join(root, 'target', 'stubs');	// Syncthing の対象外
 
 function run(cmd, args, options = {}) {
 	const r = spawnSync(cmd, args, { env, stdio: 'inherit', ...options });
@@ -70,11 +70,12 @@ function publish(dir, suffix, name) {
 function buildStubs() {
 	mkdirSync(stubs, { recursive: true });
 	const winStub = join(stubs, 'launcher-win.exe');
-	rmSync(winStub, { force: true });	// 古いものを同梱しない
+	const zip = join(stubs, 'launcher-mac.zip');
+	// 古いものを同梱しない
+	rmSync(winStub, { force: true });
+	rmSync(zip, { force: true });
 	if (isMac) {
 		tauriBuild('app', ['--bundles', 'app']);
-		const zip = join(stubs, 'launcher-mac.zip');
-		rmSync(zip, { force: true });
 		run('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(releaseDir, 'bundle', 'macos', 'Shelf.app'), zip]);
 		const prebuilt = join(root, 'gen', 'prebuilt', 'x86_64-pc-windows-msvc', 'shelf.exe');
 		if (existsSync(prebuilt)) copyFileSync(prebuilt, winStub);

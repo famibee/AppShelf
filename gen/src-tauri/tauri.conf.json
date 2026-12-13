@@ -24,7 +24,7 @@
   "bundle": {
     "active": true,
     "targets": ["dmg", "nsis"],
-    "resources": ["stubs/"],
+    "resources": { "../../target/stubs/": "stubs/" },
     "macOS": {
       "signingIdentity": "-"
     },

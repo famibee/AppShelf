@@ -1,5 +1,4 @@
 /target/
-/gen/src-tauri/stubs/launcher-*
 node_modules
 *.dmg
 *.exe
