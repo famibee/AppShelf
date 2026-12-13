@@ -1122,39 +1122,66 @@ loadInitialState();
 
 // --- ドラッグ＆ドロップ ---
 // Tauri（WebView）はドロップされたファイルのパスをDOMのdropイベントでは渡さないため、
-// ウィンドウ側のonDragDropEventを使う。ドロップ位置のカードを探して振り分ける:
-// フォルダ（.dmg/.exe以外）=プロジェクトフォルダ／.dmg/.exe=インストーラー一覧へ追加
-function cardAt(position) {
-	const ratio = window.devicePixelRatio || 1;
-	const el = document.elementFromPoint(position.x / ratio, position.y / ratio);
-	const card = el && el.closest('.app-card');
-	if (!card) return null;
-	for (const [id, node] of appCardNodes) {
-		if (node === card || node.contains(card)) return {app: apps.find((a) => a.id === id), node, el};
-	}
-	return null;
+// ウィンドウ側のonDragDropEventを使う。落とした位置は見ない（位置の単位や原点はOSごとに違う。tauri#10744）。
+// フォルダ（.dmg/.exe以外）=プロジェクトフォルダ／.dmg/.exe=インストーラー一覧へ追加。
+// 作品を開いていればそのカードに反映し、開いていなければプロジェクトフォルダから作品を作る
+function openCard() {
+	const node = appCardNodes.get(selectedAppId);
+	// 別のタブ・工程を表示している間は、offsetParentがnullになる
+	if (!node || node.offsetParent === null) return null;
+	return {app: apps.find((a) => a.id === selectedAppId), node};
 }
 
-function setDragHighlight(position) {
-	document.querySelectorAll('.app-card.dragover').forEach((c) => c.classList.remove('dragover'));
-	if (!position) return;
-	const hit = cardAt(position);
-	if (hit) hit.el.closest('.app-card').classList.add('dragover');
+// 落としたプロジェクトフォルダの作品を開く。まだ無ければ追加する。プロジェクトでなければ作らない
+async function openProject(path) {
+	let app = apps.find((a) => a.projectFolder === path);
+	if (!app) {
+		const scan = await invoke('scan_project_folder', {path});
+		if (!scan.appSlug) {
+			await notify(`ゲームのプロジェクトフォルダではないため、作品を追加しません（package.json の name が読めません）：\n${path}`);
+			return null;
+		}
+		app = newApp();
+		addAppCard(app);
+		await applyProjectFolder(app, appCardNodes.get(app.id), path);
+		refreshMarks();
+	}
+	showTab('works');
+	showStep('apps');
+	selectApp(app.id);
+	return {app, node: appCardNodes.get(app.id)};
 }
 
 window.__TAURI__.webviewWindow.getCurrentWebviewWindow().onDragDropEvent(async (event) => {
 	const p = event.payload;
-	if (p.type === 'over') { setDragHighlight(p.position); return; }
-	setDragHighlight(null);
+	const hit = openCard();
+	document.querySelectorAll('.app-card.dragover').forEach((c) => c.classList.remove('dragover'));
+	if (p.type === 'enter' || p.type === 'over') { hit?.node.classList.add('dragover'); return; }
 	if (p.type !== 'drop') return;
-	const hit = cardAt(p.position);
-	if (!hit || !hit.app) return;
-	const {app, node} = hit;
 	try {
 		const isInstaller = (x) => /\.(dmg|exe)$/i.test(x);
 		const folders = p.paths.filter((x) => !isInstaller(x));
-		if (folders.length > 0) await applyProjectFolder(app, node, folders[0]);
-		await addInstallers(app, node, p.paths.filter(isInstaller));
+		const installers = p.paths.filter(isInstaller);
+		let target = hit;
+		if (target) {
+			if (folders.length > 0) await applyProjectFolder(target.app, target.node, folders[0]);
+		}
+		else {
+			if (folders.length === 0) {
+				notify('インストーラーは、作品を開いてからドロップしてください（プロジェクトフォルダを落とすと、作品を追加できます）。');
+				return;
+			}
+			const opened = [];
+			for (const path of folders) {
+				const o = await openProject(path);
+				if (o) opened.push(o);
+			}
+			if (installers.length > 0 && opened.length !== 1) {
+				notify('インストーラーは追加していません。どの作品のものか分からないので、作品を開いてからドロップしてください。');
+			}
+			else target = opened[0];
+		}
+		if (target) await addInstallers(target.app, target.node, installers);
 		scheduleSaveState();
 	}
 	catch (e) {
