@@ -48,14 +48,13 @@ fn extract_dmg_with_7z(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 		// 目的の app.asar が取れていれば成功とする
 		let first = run_7z_extract(&seven_z, dmg_path, &stage1);
 		let mut found = find_file_recursive(&stage1, |n| n == "app.asar");
-		if found.is_none() {
-			if let Some(image) = find_file_recursive(&stage1, |n| n.ends_with(".hfs") || n.ends_with(".apfs")) {
+		if found.is_none()
+			&& let Some(image) = find_file_recursive(&stage1, |n| n.ends_with(".hfs") || n.ends_with(".apfs")) {
 				let stage2 = out_dir.join("stage2");
 				let second = run_7z_extract(&seven_z, &image, &stage2);
 				found = find_file_recursive(&stage2, |n| n == "app.asar");
 				if found.is_none() { second?; }
 			}
-		}
 		let Some(asar) = found else {
 			first?;
 			return Err(ExtractError::NotFound("dmgの展開結果にapp.asarが見つからない".to_string()));
@@ -82,7 +81,7 @@ fn extract_dmg_with_hdiutil(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 		.ok_or_else(|| ExtractError::NotFound("マウントポイントの行が見つからない".to_string()))?;
 	let mut fields = mount_line.split('\t').map(str::trim).filter(|s| !s.is_empty());
 	let device = fields.next().map(str::to_string);
-	let mount_point = fields.last().map(PathBuf::from);
+	let mount_point = fields.next_back().map(PathBuf::from);
 
 	let result = (|| -> Result<Vec<u8>, ExtractError> {
 		let mount_point = mount_point.ok_or_else(|| ExtractError::NotFound("マウントポイントが見つからない".to_string()))?;
@@ -114,12 +113,11 @@ fn find_7z_binary() -> Option<PathBuf> {
 
 	for name in candidates {
 		let mut cmd = Command::new(which_cmd);
-		if let Ok(output) = hide_console(cmd.arg(name)).output() {
-			if output.status.success() {
+		if let Ok(output) = hide_console(cmd.arg(name)).output()
+			&& output.status.success() {
 				let path = String::from_utf8_lossy(&output.stdout).lines().next().unwrap_or("").trim().to_string();
 				if !path.is_empty() { return Some(PathBuf::from(path)); }
 			}
-		}
 	}
 
 	#[cfg(windows)]
@@ -159,11 +157,10 @@ fn find_file_recursive(dir: &Path, predicate: impl Fn(&str) -> bool + Copy) -> O
 			if let Some(found) = find_file_recursive(&path, predicate) {
 				return Some(found);
 			}
-		} else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-			if predicate(name) {
+		} else if let Some(name) = path.file_name().and_then(|n| n.to_str())
+			&& predicate(name) {
 				return Some(path);
 			}
-		}
 	}
 	None
 }

@@ -8,7 +8,8 @@ license = "MIT"
 
 [lib]
 name = "shelf_gen_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# デスクトップ専用なので rlib だけ。staticlib・cdylib（モバイル向け）を足すと、コンパイルとリンクがその分増える
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -2,7 +2,7 @@
 // Tauriコマンドへの薄い配線と、状態管理・イベント通知だけを担う（Lockstepと同じ作り）。
 
 use serde::Serialize;
-use shelf_core::{config, detect, download, inspect, install, launch, manifest, status};
+use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, status};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,6 +13,8 @@ use tauri_plugin_dialog::DialogExt;
 struct AppState {
 	config: config::EmbeddedConfig,
 	manifest: Mutex<Option<manifest::Manifest>>,
+	/// この起動で取得に成功したか。前回の情報（キャッシュ）だけなら false
+	fetched: AtomicBool,
 	/// 取得中のアプリごとのキャンセル旗（`cancel_download` が立てる）
 	cancels: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
 }
@@ -28,6 +30,10 @@ struct CardDto {
 	installed_version: Option<String>,
 	latest_version: Option<String>,
 	event_only: bool,
+	/// このOS向けの配布物が最新の情報にあるか（無ければ更新を尋ねない）
+	has_artifact: bool,
+	/// この起動で取得した最新の情報に、この作品が載っていない（取り直しても変わらないので「再試行」を出さない）
+	unlisted: bool,
 	store_label: Option<String>,
 	store_url: Option<String>,
 }
@@ -37,11 +43,29 @@ struct CardDto {
 struct InitialView {
 	launcher_name: String,
 	manual_url: String,
-	circle_name: Option<String>,
-	circle_site_url: Option<String>,
-	circle_support_url: Option<String>,
-	circle_email: Option<String>,
+	#[serde(flatten)]
+	circle: Option<CircleDto>,
 	cards: Vec<CardDto>,
+}
+
+/// 画面下に出すサークルの情報。起動時は `InitialView`、取り直した後は `circle-changed` で渡す
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct CircleDto {
+	circle_name: String,
+	circle_site_url: String,
+	circle_support_url: String,
+	circle_email: String,
+}
+
+fn circle_dto(manifest: &manifest::Manifest) -> CircleDto {
+	let c = &manifest.circle;
+	CircleDto {
+		circle_name: c.name.clone(),
+		circle_site_url: c.site_url.clone(),
+		circle_support_url: c.support_url.clone(),
+		circle_email: c.email.clone(),
+	}
 }
 
 #[derive(Serialize, Clone)]
@@ -83,7 +107,7 @@ fn status_label(status: &status::CardStatus) -> String {
 	.to_string()
 }
 
-fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>) -> CardDto {
+fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>, fetched: bool) -> CardDto {
 	let platform = detect::host_platform();
 	let local = inspect::inspect_local(entry, platform, &mac_apps_dir(), &win_dirs());
 	let manifest_app = manifest.and_then(|m| m.app(&entry.app_id));
@@ -105,44 +129,45 @@ fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>) -
 		installed_version,
 		latest_version: manifest_app.map(|a| a.latest.version.clone()),
 		event_only: manifest_app.map(|a| a.event_only).unwrap_or(false),
+		has_artifact: artifact.is_some(),
+		unlisted: fetched && manifest_app.is_none(),
 		store_label: manifest_app.and_then(|a| a.store.as_ref()).map(|s| s.label.clone()),
 		store_url: manifest_app.and_then(|a| a.store.as_ref()).map(|s| s.url.clone()),
 	}
 }
 
-fn manifest_cache_path(app: &AppHandle) -> Option<PathBuf> {
-	app.path().app_config_dir().ok().map(|dir| dir.join("manifest-cache.json"))
+/// 設定の保存先は全ランチャー共通なので、キャッシュは取得元と公開鍵ごとに分ける
+fn manifest_cache_path(app: &AppHandle, config: &config::EmbeddedConfig) -> Option<PathBuf> {
+	let source = format!("{}\n{}", config.manifest_url, config.manifest_public_key);
+	let name = format!("manifest-cache-{}.json", &checksum::checksum_hex(source.as_bytes())[..16]);
+	app.path().app_config_dir().ok().map(|dir| dir.join(name))
 }
 
 #[tauri::command]
 fn initial_view(app: AppHandle, state: tauri::State<'_, AppState>) -> InitialView {
-	let cached = manifest_cache_path(&app).and_then(|p| manifest::load_cached(&p));
+	let cached = manifest_cache_path(&app, &state.config).and_then(|p| manifest::load_cached(&p));
 	if let Some(m) = &cached {
 		*state.manifest.lock().unwrap() = Some(m.clone());
 	}
 	let manifest = state.manifest.lock().unwrap().clone();
 
-	let cards = state.config.apps.iter().map(|entry| build_card(entry, manifest.as_ref())).collect();
-	let circle = manifest.as_ref().map(|m| m.circle.clone());
+	let cards = state.config.apps.iter().map(|entry| build_card(entry, manifest.as_ref(), state.fetched.load(Ordering::Relaxed))).collect();
 
 	InitialView {
 		launcher_name: state.config.launcher_name.clone(),
 		manual_url: state.config.manual_url.clone(),
-		circle_name: circle.as_ref().map(|c| c.name.clone()),
-		circle_site_url: circle.as_ref().map(|c| c.site_url.clone()),
-		circle_support_url: circle.as_ref().map(|c| c.support_url.clone()),
-		circle_email: circle.as_ref().map(|c| c.email.clone()),
+		circle: manifest.as_ref().map(circle_dto),
 		cards,
 	}
 }
 
 /// マニフェストを取り直し、全カードの状態を再計算して `card-changed` イベントで流す。
-/// 取得・検証に失敗した場合はキャッシュ（既にあれば）に基づく表示を維持する。
+/// 取得・検証に失敗した場合はキャッシュ（既にあれば）に基づく表示を維持し、失敗の理由を返す。
 #[tauri::command]
 async fn refresh(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
 	let manifest_url = state.config.manifest_url.clone();
 	let public_key = state.config.manifest_public_key.clone();
-	let cache_path = manifest_cache_path(&app);
+	let cache_path = manifest_cache_path(&app, &state.config);
 
 	let fetch_result = tauri::async_runtime::spawn_blocking(move || {
 		manifest::fetch_and_verify(&manifest_url, &public_key)
@@ -150,26 +175,32 @@ async fn refresh(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<()
 	.await
 	.map_err(|e| e.to_string())?;
 
+	let mut failure = None;
 	match fetch_result {
 		Ok((m, raw)) => {
 			if let Some(path) = &cache_path {
 				let _ = manifest::save_cache(path, &raw);
 			}
 			*state.manifest.lock().unwrap() = Some(m);
+			state.fetched.store(true, Ordering::Relaxed);
 		}
 		Err(e) => {
-			// 既存のキャッシュ・状態を維持したまま、エラーだけ記録する
+			// 既存のキャッシュ・状態を維持したまま、理由を呼び出し元へ返す
 			// （ManifestErrorのカードはbuild_card側が"manifest"のOption次第で出す）
-			log::warn!("マニフェストの取得・検証に失敗: {e}");
+			log::warn!("{e}");
+			failure = Some(e.to_string());
 		}
 	}
 
 	let manifest = state.manifest.lock().unwrap().clone();
 	for entry in &state.config.apps {
-		let card = build_card(entry, manifest.as_ref());
+		let card = build_card(entry, manifest.as_ref(), state.fetched.load(Ordering::Relaxed));
 		let _ = app.emit("card-changed", &card);
 	}
-	Ok(())
+	if let Some(m) = &manifest {
+		let _ = app.emit("circle-changed", &circle_dto(m));
+	}
+	failure.map_or(Ok(()), Err)
 }
 
 #[tauri::command]
@@ -240,7 +271,7 @@ async fn install_update(app: AppHandle, state: tauri::State<'_, AppState>, app_i
 
 	// 結果を反映した最新カードを通知する
 	let manifest_opt = state.manifest.lock().unwrap().clone();
-	let card = build_card(&entry, manifest_opt.as_ref());
+	let card = build_card(&entry, manifest_opt.as_ref(), state.fetched.load(Ordering::Relaxed));
 	let _ = app.emit("card-changed", &card);
 
 	Ok(match outcome {
@@ -259,9 +290,9 @@ fn cancel_download(state: tauri::State<'_, AppState>, app_id: String) {
 
 /// ②フォールバック：自動検出（setting.sn抽出）に失敗したアプリ向けに、購入者自身に
 /// 当時のインストーラー本体を選んでもらい、埋め込み済みのチェックサムと照合する。
-/// 一致してもカードの状態（LocalState）そのものは変えない——このフォールバックが
+/// 一致してもカードの状態（LocalState）そのものは変えず、結果も保存しない——このフォールバックが
 /// 確かめるのは「過去に正規購入した証拠が出せるか」だけで、現在インストールされている
-/// ものの真正性までは証明しない。利用者には結果だけダイアログで伝える
+/// ものの真正性までは証明しない。一致した場合は、画面側がその場で最新版への更新を尋ねる
 #[tauri::command]
 async fn pick_legacy_installer(app: tauri::AppHandle, state: tauri::State<'_, AppState>, app_id: String) -> Result<String, String> {
 	let (app_name, checksums) = {
@@ -290,16 +321,7 @@ async fn pick_legacy_installer(app: tauri::AppHandle, state: tauri::State<'_, Ap
 
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-	#[cfg(target_os = "macos")]
-	let result = std::process::Command::new("/usr/bin/open").arg(&url).spawn();
-	#[cfg(target_os = "windows")]
-	let result = {
-		let mut cmd = std::process::Command::new("cmd");
-		cmd.args(["/c", "start", "", &url]);
-		download::hide_console(&mut cmd).spawn()
-	};
-
-	result.map(|_| ()).map_err(|e| e.to_string())
+	download::open_url(&url).map_err(|e| e.to_string())
 }
 
 pub fn run() {
@@ -326,7 +348,7 @@ pub fn run() {
 			if !config.launcher_name.is_empty() {
 				for w in app.webview_windows().values() { let _ = w.set_title(&config.launcher_name); }
 			}
-			app.manage(AppState { config, manifest: Mutex::new(None), cancels: Mutex::new(Default::default()) });
+			app.manage(AppState { config, manifest: Mutex::new(None), fetched: AtomicBool::new(false), cancels: Mutex::new(Default::default()) });
 			Ok(())
 		})
 		.invoke_handler(tauri::generate_handler![

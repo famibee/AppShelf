@@ -274,7 +274,7 @@ mod tests {
 		let mount_line = text.lines().rev().find(|l| l.contains('\t') && l.contains("/Volumes/")).unwrap();
 		let mut fields = mount_line.split('\t').map(str::trim).filter(|s| !s.is_empty());
 		let device = fields.next().unwrap().to_string();
-		let mount_point = fields.last().unwrap();
+		let mount_point = fields.next_back().unwrap();
 
 		let mounted_app = PathBuf::from(mount_point).join("TestLauncher.app");
 		let verify = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&mounted_app).output().unwrap();

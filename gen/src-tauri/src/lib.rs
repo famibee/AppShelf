@@ -281,11 +281,10 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 
 	let icon_path: Option<PathBuf> = request.launcher_icon_path.as_deref()
 		.filter(|p| !p.is_empty()).map(PathBuf::from);
-	if let Some(p) = &icon_path {
-		if !p.is_file() {
+	if let Some(p) = &icon_path
+		&& !p.is_file() {
 			return Err(format!("アイコン画像が見つからない: {}", p.display()));
 		}
-	}
 
 	// dmg の作成と再署名は mac の標準コマンドが要る。Windows では win 版だけを作る
 	let (mac_dmg_path, mac_skipped_reason) = if cfg!(target_os = "macos") {

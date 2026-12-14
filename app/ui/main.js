@@ -14,9 +14,9 @@ function notify(message) {
 	return Promise.resolve();
 }
 
-async function askYesNo(message) {
+async function askYesNo(message, okLabel, cancelLabel) {
 	const dlg = window.__TAURI__ && window.__TAURI__.dialog;
-	if (dlg && dlg.ask) return dlg.ask(String(message), {title: 'ランチャー', kind: 'warning'});
+	if (dlg && dlg.ask) return dlg.ask(String(message), {title: 'ランチャー', kind: 'info', okLabel, cancelLabel});
 	return window.confirm(message);
 }
 const { listen } = window.__TAURI__.event;
@@ -53,16 +53,14 @@ const LOCAL_INSTALL_STATES = new Set([
 	'upToDate', 'updateAvailable', 'archMigration', 'noUpdateForOs', 'notGenuine', 'needsConfirmation', 'manifestErrorInstalled',
 ]);
 
-// 「起動」ボタンを出す状態。needsConfirmationは意図的に含めない（自動検出そのものに
-// 失敗しており、起動対象として確からしいとすら言えないため。「当時のインストーラーを
-// 選ぶ」のみを案内する。設計表＝計画の「カードの状態」参照）
-const CAN_LAUNCH_STATES = new Set([
-	'upToDate', 'updateAvailable', 'archMigration', 'noUpdateForOs', 'notGenuine', 'manifestErrorInstalled',
-]);
+// 「起動」ボタンを出す状態。正規の版か確かめられなくても起動は妨げない
+const CAN_LAUNCH_STATES = LOCAL_INSTALL_STATES;
 
 const cardNodes = new Map();	// appId -> カードのDOMノード
 const cards = new Map();	// appId -> 最新のカード情報
-const busy = new Set();	// 更新処理中の appId
+const busy = new Set();	// 更新処理中（順番待ちを含む）の appId
+const waiting = new Map();	// 順番待ちの appId -> その回の目印
+let installQueue = Promise.resolve();	// インストーラーを同時に走らせないための順番
 let manualUrl = '';
 
 function el(tag, text, className) {
@@ -90,24 +88,49 @@ async function onLaunchClick(card, btn) {
 	}
 }
 
+// 更新は1つずつ処理する（回線とインストーラーが取り合うため）
 async function updateCard(appId) {
 	if (busy.has(appId)) return;
 	busy.add(appId);
+	const token = {};
+	waiting.set(appId, token);
+	const turn = installQueue;
+	let release;
+	installQueue = new Promise((resolve) => { release = resolve; });
 	refreshNode(appId);
+
+	let outcome, failure;
 	try {
-		const outcome = await invoke('install_update', { appId });
-		if (outcome === 'cancelled') { /* 利用者が中断したので何も出さない */ }
-		else if (outcome === 'downloadedOnly') {
-			await notify('自動での更新ができなかったため、取得したファイルを開きました。表示されたインストーラーの指示に従ってください。');
-		}
+		await turn;
+		if (waiting.get(appId) !== token) return 'cancelled';	// 順番待ちの間に取り消された
+		waiting.delete(appId);
+		refreshNode(appId);
+		outcome = await invoke('install_update', { appId });
 	}
 	catch (e) {
-		await notify(`「${cards.get(appId).appName}」の更新に失敗しました：${e}`);
+		failure = e;
 	}
 	finally {
+		release();	// ダイアログを閉じるのを待たずに次へ進める
+	}
+
+	if (failure !== undefined) {
+		await notify(`「${cards.get(appId).appName}」の更新に失敗しました：${failure}`);
+	}
+	else if (outcome === 'downloadedOnly') {
+		await notify('自動での更新ができなかったため、取得したファイルを開きました。表示されたインストーラーの指示に従ってください。');
+	}
+	busy.delete(appId);
+	refreshNode(appId);
+	return outcome;
+}
+
+function cancelUpdate(appId) {
+	if (waiting.delete(appId)) {
 		busy.delete(appId);
 		refreshNode(appId);
 	}
+	else invoke('cancel_download', { appId });
 }
 
 function refreshNode(appId) {
@@ -173,7 +196,19 @@ async function onPickLegacyInstallerClick(card, btn) {
 		const result = await invoke('pick_legacy_installer', { appId: card.appId });
 		if (result === 'cancelled') { /* 何もしない */ }
 		else if (result === 'confirmed') {
-			notify('確認できました。ただし現在の状態は変わりません。更新がある場合は配布サイトから取得してください。');
+			// 確認結果は保存しない。この場で更新するかを聞くだけ
+			const { hasArtifact, latestVersion, unlisted } = cards.get(card.appId);
+			if (!hasArtifact) {
+				const reason = latestVersion ? 'このOS向けの最新版がないため、ここからは更新できません。'
+					: unlisted ? '最新の配布情報にこの作品がないため、ここからは更新できません。'
+						: '最新版の情報を取得できていません。「更新を確認」を押してから、もう一度インストーラーを選んでください。';
+				await notify(`確認できました。ただし、${reason}`);
+			}
+			else if (await askYesNo('確認できました。最新版に更新しますか？', '更新', 'キャンセル')
+				&& await updateCard(card.appId) === 'installed') {
+				// 更新後も自動判定できない版だと、カードの表示が変わらないので知らせる
+				await notify('最新版に更新しました。');
+			}
 		}
 		else {
 			notify('選んだファイルは、このアプリの過去の正規版として確認できませんでした。');
@@ -202,20 +237,24 @@ function applyCard(node, card) {
 
 	const updating = busy.has(card.appId);
 	const progress = node.querySelector('.cardProgress');
-	if (updating && progress.hidden) {
-		node.querySelector('.progressText').textContent = '準備中…';
+	const progressText = node.querySelector('.progressText');
+	const queued = waiting.has(card.appId);
+	if (updating && (queued || progress.hidden || progressText.textContent === '順番待ち…')) {
+		progressText.textContent = queued ? '順番待ち…' : '準備中…';
 		node.querySelector('progress').removeAttribute('value');
+		node.querySelector('.btnCancel').hidden = false;
 	}
 	progress.hidden = !updating;
 	const cancelBtn = node.querySelector('.btnCancel');
 	cancelBtn.onclick = () => {
 		cancelBtn.disabled = true;
-		invoke('cancel_download', { appId: card.appId });
+		cancelUpdate(card.appId);
 	};
 	if (!updating) cancelBtn.disabled = false;
 
 	const badge = node.querySelector('.statusBadge');
-	badge.textContent = updating ? '更新中…' : STATUS_LABEL[card.status] ?? '';
+	badge.textContent = updating ? '更新中…' : card.unlisted && card.status.startsWith('manifestError')
+		? '配布情報がありません' : STATUS_LABEL[card.status] ?? '';
 	badge.className = `statusBadge ${BADGE_CLASS[card.status] ?? ''}`;
 
 	const actions = node.querySelector('.cardActions');
@@ -228,17 +267,18 @@ function applyCard(node, card) {
 	if (card.status === 'updateAvailable' || card.status === 'archMigration') {
 		actions.appendChild(makeButton('更新', () => updateCard(card.appId), 'btnPrimary'));
 	}
-	if (card.status === 'notGenuine') {
-		if (card.storeUrl) actions.appendChild(makeButton(card.storeLabel || '購入先を開く', onOpenUrlClick(card.storeUrl)));
-		if (manualUrl) actions.appendChild(makeButton('詳しく見る', onOpenUrlClick(manualUrl)));
-	}
 	if (card.status === 'needsConfirmation') {
 		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target)));
+	}
+	// 製品版と確かめられないときは、入手先と説明への出口を出す
+	if (card.status === 'notGenuine' || card.status === 'needsConfirmation') {
+		if (card.storeUrl) actions.appendChild(makeButton(card.storeLabel || '購入先を開く', onOpenUrlClick(card.storeUrl)));
+		if (manualUrl) actions.appendChild(makeButton('詳しく見る', onOpenUrlClick(manualUrl)));
 	}
 	if (card.status === 'notInstalled' && card.storeUrl) {
 		actions.appendChild(makeButton(card.storeLabel || '配布サイトを開く', onOpenUrlClick(card.storeUrl)));
 	}
-	if (card.status === 'manifestError' || card.status === 'manifestErrorInstalled') {
+	if (!card.unlisted && (card.status === 'manifestError' || card.status === 'manifestErrorInstalled')) {
 		actions.appendChild(makeButton('再試行', () => invoke('refresh').catch((e) => notify(`再試行に失敗：${e}`))));
 	}
 }
@@ -318,11 +358,14 @@ async function loadInitialView() {
 }
 
 listen('card-changed', (e) => placeCard(e.payload));
+listen('circle-changed', (e) => renderCircleFooter(e.payload));
 listen('download-progress', (e) => showProgress(e.payload));
 
-// 同時に走らせると回線とインストーラーが取り合うので、1つずつ処理する
 $('btnUpdateAll').addEventListener('click', async () => {
-	for (const appId of updatableIds()) await updateCard(appId);
+	for (const appId of updatableIds()) {
+		// 待っている間にカードから個別に更新された作品は飛ばす
+		if (updatableIds().includes(appId)) await updateCard(appId);
+	}
 });
 
 $('btnRefresh').addEventListener('click', () => {

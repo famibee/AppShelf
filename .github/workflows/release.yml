@@ -18,6 +18,21 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: '1'
 
 jobs:
+  # mac の生成ツールに同梱する Windows 向けランチャー本体。mac のジョブを早く始めるため、
+  # Windows の生成ツール（windows）とは別のジョブで、並行して作る
+  windows-stub:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/build.mjs stubs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-stub
+          path: target/stubs/launcher-win.exe
+          if-no-files-found: error
+
   windows:
     runs-on: windows-latest
     steps:
@@ -27,17 +42,12 @@ jobs:
       - run: bun scripts/build.mjs generator
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-stub
-          path: target/stubs/launcher-win.exe
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
           name: windows-generator
           path: dist-local/*-setup.exe
           if-no-files-found: error
 
   mac:
-    needs: windows
+    needs: windows-stub
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

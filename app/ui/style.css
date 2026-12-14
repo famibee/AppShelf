@@ -114,7 +114,7 @@ section + section { margin-top: 24px; }
 .statusBadge.badge-error { color: var(--error); }
 
 .cardActions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
-.cardActions button { flex: 1; }
+.cardActions button { flex: 1 1 auto; }
 
 .headerActions { display: flex; gap: 8px; }
 

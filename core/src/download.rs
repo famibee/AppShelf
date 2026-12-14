@@ -99,9 +99,8 @@ pub fn parse_head_output(text: &str) -> (u16, u64) {
 			code = line.split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
 			len = 0;
 		}
-		else if let Some((k, v)) = line.split_once(':') {
-			if k.eq_ignore_ascii_case("content-length") { len = v.trim().parse().unwrap_or(0); }
-		}
+		else if let Some((k, v)) = line.split_once(':')
+			&& k.eq_ignore_ascii_case("content-length") { len = v.trim().parse().unwrap_or(0); }
 	}
 	(code, len)
 }
@@ -160,6 +159,35 @@ pub fn open_downloaded_file(path: &Path) -> io::Result<()> {
 	// インストーラのウィザードに委ねる
 	Command::new(path).env_remove("ELECTRON_RUN_AS_NODE").spawn()?;
 	Ok(())
+}
+
+/// URL を既定のブラウザ・メールソフトで開く
+#[cfg(target_os = "macos")]
+pub fn open_url(url: &str) -> io::Result<()> {
+	Command::new("/usr/bin/open").arg(url).spawn()?;
+	Ok(())
+}
+
+// `cmd /c start` は使わない。URL 中の `&` を cmd がコマンドの区切りと解釈するため
+#[cfg(target_os = "windows")]
+pub fn open_url(url: &str) -> io::Result<()> {
+	use windows::Win32::UI::Shell::ShellExecuteW;
+	use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+	use windows::core::{PCWSTR, w};
+
+	let file: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+	let result = unsafe {
+		ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+	};
+	// ShellExecuteW は 32 以下が失敗
+	let code = result.0 as isize;
+	if code > 32 { Ok(()) }
+	else { Err(io::Error::other(format!("URL を開けなかった（コード: {code}）"))) }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn open_url(_url: &str) -> io::Result<()> {
+	Err(io::Error::other("対象外プラットフォーム"))
 }
 
 #[cfg(test)]

@@ -65,8 +65,8 @@ fn replace_update_check_url(text: &str, new_url: &str) -> Result<Option<String>,
 	let mut out = String::with_capacity(text.len() + 64);
 	for seg in text.split_inclusive('\n') {
 		let t = seg.trim_start();
-		if !done && t.starts_with("[update_check") {
-			if let Some(at) = seg.find("url=") {
+		if !done && t.starts_with("[update_check")
+			&& let Some(at) = seg.find("url=") {
 				let vstart = at + 4;
 				let v = &seg[vstart..];
 				let (qlen, quote) = match v.chars().next() {
@@ -90,7 +90,6 @@ fn replace_update_check_url(text: &str, new_url: &str) -> Result<Option<String>,
 					}
 				}
 			}
-		}
 		out.push_str(seg);
 	}
 	if !done { return Err("main.snに url= を持つ [update_check] 行が見つからない".to_string()); }
@@ -197,9 +196,8 @@ fn newest_mtime(dir: &Path) -> Option<SystemTime> {
 			if name.starts_with('.') || name == "path.json" { continue; }
 			let Ok(md) = e.metadata() else { continue };
 			if md.is_dir() { stack.push(e.path()); continue; }
-			if let Ok(t) = md.modified() {
-				if newest.map_or(true, |n| t > n) { newest = Some(t); }
-			}
+			if let Ok(t) = md.modified()
+				&& newest.is_none_or(|n| t > n) { newest = Some(t); }
 		}
 	}
 	newest
@@ -261,9 +259,8 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 	st.get("crypto").time = crypto.map(crate::timefmt::display).unwrap_or_default();
 	st.get("mainsn").time = main_sn.map(crate::timefmt::display).unwrap_or_default();
 	if !has_crypto { st.note("crypto", "skip", "この作品は暗号化していない（doc_crypto/prj なし）"); }
-	if let (Some(s), Some(c)) = (source, crypto) {
-		if s > c { st.note("crypto", "warn", format!("元（{}）より古い。暗号化し直しが必要", crate::timefmt::display(s))); }
-	}
+	if let (Some(s), Some(c)) = (source, crypto)
+		&& s > c { st.note("crypto", "warn", format!("元（{}）より古い。暗号化し直しが必要", crate::timefmt::display(s))); }
 
 	let Ok(local_text) = std::fs::read_to_string(dir.join("_index.json")) else {
 		st.note("index", "error", "build/package/update/_index.json が無い。配布形式を生成すること");
@@ -280,11 +277,10 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 	let pkg_ver = std::fs::read_to_string(project.join("package.json")).ok()
 		.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
 		.and_then(|v| v.get("version").and_then(|x| x.as_str()).map(String::from));
-	if let Some(v) = pkg_ver {
-		if v != local_ver {
+	if let Some(v) = pkg_ver
+		&& v != local_ver {
 			st.note("index", "error", format!("package.json の版（v{v}）と update 一式の版（v{local_ver}）が違う。バンドルが古い"));
 		}
-	}
 
 	// バンドルの材料: 暗号化する作品は暗号化出力、しない作品は元
 	let (material, material_name) = if has_crypto { (crypto, "暗号化出力") } else { (source, "元") };
@@ -310,12 +306,10 @@ pub fn patch_check(project_folder: String, remote_checked: bool, remote_index: O
 				st.get(id).time = crate::timefmt::display(t);
 				bundle_times.push((id, t));
 			}
-			if let Some(m) = main_sn {
-				if m > t { st.note(id, "warn", format!("main.sn（{}）より古い。変更が入っていない", crate::timefmt::display(m))); }
-			}
-			if let Some(m) = material {
-				if m > t { st.note(id, "warn", format!("{material_name}（{}）より古い。再バンドルが必要な可能性", crate::timefmt::display(m))); }
-			}
+			if let Some(m) = main_sn
+				&& m > t { st.note(id, "warn", format!("main.sn（{}）より古い。変更が入っていない", crate::timefmt::display(m))); }
+			if let Some(m) = material
+				&& m > t { st.note(id, "warn", format!("{material_name}（{}）より古い。再バンドルが必要な可能性", crate::timefmt::display(m))); }
 		}
 	}
 	// 片方のOSしか配布しない作品: _index.json に無いOSは対象外（skip）。

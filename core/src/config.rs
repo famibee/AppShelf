@@ -99,12 +99,11 @@ pub fn load(exe_path: &Path) -> Result<EmbeddedConfig, ConfigError> {
 	}
 
 	if cfg!(target_os = "macos") {
-		if let Some(path) = mac_resource_config_path(exe_path) {
-			if path.exists() {
+		if let Some(path) = mac_resource_config_path(exe_path)
+			&& path.exists() {
 				let json = std::fs::read_to_string(&path).map_err(ConfigError::Io)?;
 				return parse(&json);
 			}
-		}
 	}
 	else if cfg!(target_os = "windows") {
 		let bytes = std::fs::read(exe_path).map_err(ConfigError::Io)?;

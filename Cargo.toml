@@ -7,8 +7,9 @@ members = [
 ]
 
 [profile.release]
-codegen-units = 1
-lto = true
+# ビルド時間を優先して LTO は使わない（通信とファイル操作が中心で、実行速度の差は出にくい）
+codegen-units = 16
+lto = false
 opt-level = 3
 panic = "abort"
 strip = true

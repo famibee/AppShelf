@@ -31,7 +31,7 @@ pub fn sampled_file_checksum(path: &Path) -> io::Result<String> {
 	let mut hasher = Sha256::new();
 
 	// ファイルサイズも取り込む（内容が偶然サンプル箇所だけ一致するケースを弾くため）
-	hasher.update(&size.to_le_bytes());
+	hasher.update(size.to_le_bytes());
 
 	if size <= SAMPLE_CHUNK_SIZE {
 		let mut buf = vec![0u8; size as usize];

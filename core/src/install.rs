@@ -59,7 +59,7 @@ fn hdiutil_attach(dmg_path: &Path) -> io::Result<(String, PathBuf)> {
 		.ok_or_else(|| io::Error::other("マウントポイントの行が見つからない"))?;
 	let mut fields = mount_line.split('\t').map(str::trim).filter(|s| !s.is_empty());
 	let device = fields.next().ok_or_else(|| io::Error::other("デバイスノードが見つからない"))?.to_string();
-	let mount_point = fields.last().ok_or_else(|| io::Error::other("マウントポイントが見つからない"))?.to_string();
+	let mount_point = fields.next_back().ok_or_else(|| io::Error::other("マウントポイントが見つからない"))?.to_string();
 	Ok((device, PathBuf::from(mount_point)))
 }
 
