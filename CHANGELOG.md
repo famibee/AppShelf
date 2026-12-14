@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/famibee/AppShelf/compare/0.1.2...0.1.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **launcher:** 次に何もできなくなる行き止まりと、更新まわりの不具合を直す ([c4ff6ae](https://github.com/famibee/AppShelf/commit/c4ff6aeffc824326d5463b5dd5df84133b511ad0))
+
 ## [0.1.2](https://github.com/famibee/AppShelf/compare/0.1.1...0.1.2) (2026-12-13)
 
 
