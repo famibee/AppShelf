@@ -16,5 +16,6 @@ pub mod inspect;
 pub mod install;
 pub mod launch;
 pub mod manifest;
+pub mod self_update;
 pub mod status;
 pub mod version;

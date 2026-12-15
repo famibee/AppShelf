@@ -29,7 +29,7 @@ document.querySelectorAll('.tab').forEach((btn) => {
 
 // --- 状態 ---
 let circle = {name: '', siteUrl: '', supportUrl: '', email: ''};
-let genSettings = {launcherName: '', manifestUrl: '', manualUrl: '', outputDir: '', volumeName: '', launcherIconPath: ''};
+let genSettings = {launcherName: '', manifestUrl: '', manualUrl: '', launcherRepoUrl: '', launcherVersion: '', outputDir: '', volumeName: '', launcherIconPath: ''};
 let apps = [];	// 各要素は下のappCardNodes.get(id)のDOMノードと対になる
 let appCounter = 0;
 const appCardNodes = new Map();	// id -> DOMノード
@@ -765,6 +765,8 @@ function buildRequest() {
 			launcherName: genSettings.launcherName,
 			manifestUrl: genSettings.manifestUrl,
 			manualUrl: genSettings.manualUrl,
+			launcherRepoUrl: genSettings.launcherRepoUrl || '',
+			launcherVersion: genSettings.launcherVersion || '',
 			circle,
 			outputDir: genSettings.outputDir,
 			launcherIconPath: genSettings.launcherIconPath || null,
@@ -819,7 +821,7 @@ $('btnClearLauncherIcon').addEventListener('click', () => {
 	scheduleSaveState();
 });
 
-for (const [id, key] of [['launcherName', 'launcherName'], ['manifestUrl', 'manifestUrl'], ['manualUrl', 'manualUrl'], ['volumeName', 'volumeName']]) {
+for (const [id, key] of [['launcherName', 'launcherName'], ['manifestUrl', 'manifestUrl'], ['manualUrl', 'manualUrl'], ['launcherRepoUrl', 'launcherRepoUrl'], ['launcherVersion', 'launcherVersion'], ['volumeName', 'volumeName']]) {
 	$(id).addEventListener('input', () => { genSettings[key] = $(id).value; scheduleSaveState(); });
 }
 
@@ -843,6 +845,7 @@ $('btnGenerate').addEventListener('click', async () => {
 		const lines = [
 			result.macDmgPath ? `✅ mac: ${result.macDmgPath}` : `⚠ mac: ${result.macSkippedReason}`,
 			result.winExePath ? `✅ win: ${result.winExePath}` : `⚠ win: ${result.winSkippedReason}`,
+			result.updateFilePath ? `✅ 自己更新用: ${result.updateFilePath}（と .sig）。dmg・exe と一緒に GitHub のリリース（版 ${genSettings.launcherVersion}）へ添付してください` : 'ℹ 配布先（GitHub）が未指定なので、ランチャーは自己更新しません',
 			'マニフェストの組み立てが完了しました。左の「3. マニフェストを公開」へ進んでください。',
 		];
 		for (const a of apps) {
@@ -1081,6 +1084,8 @@ async function loadInitialState() {
 		$('launcherName').value = genSettings.launcherName || '';
 		$('manifestUrl').value = genSettings.manifestUrl || '';
 		$('manualUrl').value = genSettings.manualUrl || '';
+		$('launcherRepoUrl').value = genSettings.launcherRepoUrl || '';
+		$('launcherVersion').value = genSettings.launcherVersion || '';
 		$('volumeName').value = genSettings.volumeName || '';
 		$('launcherIconPath').value = genSettings.launcherIconPath || '';
 

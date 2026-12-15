@@ -58,6 +58,12 @@ pub struct EmbeddedConfig {
 	/// マニフェストの署名検証に使う（manifest.rs参照）
 	pub manifest_public_key: String,
 	pub manual_url: String,
+	/// ランチャー自身の配布先（GitHub リポジトリのトップページURL）。空なら自己更新しない
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub launcher_repo_url: String,
+	/// このランチャー自身の版（x.y.z）。更新ファイルの版と比べる。空なら自己更新しない
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub launcher_version: String,
 	pub apps: Vec<AppEntry>,
 }
 
@@ -86,7 +92,7 @@ fn mac_resource_config_path(exe_path: &Path) -> Option<PathBuf> {
 	Some(contents_dir.join("Resources").join("shelf-config.json"))
 }
 
-fn parse(json: &str) -> Result<EmbeddedConfig, ConfigError> {
+pub fn parse(json: &str) -> Result<EmbeddedConfig, ConfigError> {
 	serde_json::from_str(json).map_err(ConfigError::Json)
 }
 

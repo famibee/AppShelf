@@ -2,7 +2,7 @@
 // Tauriコマンドへの薄い配線と、状態管理・イベント通知だけを担う（Lockstepと同じ作り）。
 
 use serde::Serialize;
-use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, status};
+use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, self_update, status};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -319,6 +319,32 @@ async fn pick_legacy_installer(app: tauri::AppHandle, state: tauri::State<'_, Ap
 	Ok(if matched { "confirmed".to_string() } else { "mismatch".to_string() })
 }
 
+/// 起動時の自己更新。埋め込み設定に配布先（GitHub）と版があるときだけ動く。
+/// 署名付きの更新ファイルを見て、自分より新しければ取得・検証・差し替えをして再起動する。
+/// 戻り値: "disabled"（無効）／"upToDate"。更新したときは、新しいランチャーを起動して終了する
+#[tauri::command]
+async fn launcher_self_update(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
+	let cfg = state.config.clone();
+	let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+	if cfg.launcher_repo_url.trim().is_empty() || cfg.launcher_version.trim().is_empty() || !self_update::can_self_update(&exe_path) {
+		return Ok("disabled".to_string());
+	}
+	let platform = detect::host_platform();
+	let pending = tauri::async_runtime::spawn_blocking(move || self_update::check(&cfg, platform))
+		.await.map_err(|e| e.to_string())?
+		.map_err(|e| e.to_string())?;
+	let Some(pending) = pending else { return Ok("upToDate".to_string()); };
+
+	let _ = app.emit("launcher-updating", &pending.version);
+	let work_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("launcher-update");
+	let cancel = AtomicBool::new(false);
+	tauri::async_runtime::spawn_blocking(move || self_update::apply(&pending, &exe_path, &work_dir, &cancel))
+		.await.map_err(|e| e.to_string())?
+		.map_err(|e| e.to_string())?;
+	app.exit(0);
+	Ok("updating".to_string())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
 	download::open_url(&url).map_err(|e| e.to_string())
@@ -344,6 +370,8 @@ pub fn run() {
 					return Ok(());
 				}
 			};
+			// 前回の自己更新で退避した旧版の残りを消す
+			self_update::cleanup_leftovers(&exe_path);
 			// ウィンドウのタイトルバー・タスクバーに出る名前は、サークルが付けたランチャー名にする
 			if !config.launcher_name.is_empty() {
 				for w in app.webview_windows().values() { let _ = w.set_title(&config.launcher_name); }
@@ -358,6 +386,7 @@ pub fn run() {
 			install_update,
 			cancel_download,
 			pick_legacy_installer,
+			launcher_self_update,
 			open_url,
 		])
 		.run(tauri::generate_context!())

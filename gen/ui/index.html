@@ -48,6 +48,9 @@
 				<label>ランチャー名 <input type="text" id="launcherName" placeholder="例: ふぁみべえ ゲームランチャー" /></label>
 				<label>マニフェストURL <input type="text" id="manifestUrl" placeholder="https://…/manifest.json" /></label>
 				<label>マニュアルURL <input type="text" id="manualUrl" placeholder="https://…/manual.md" /></label>
+				<label title="ランチャー自身を自動更新したいときだけ入力。空なら自己更新しない">配布先（GitHub）<input type="text" id="launcherRepoUrl" placeholder="https://github.com/ユーザー名/リポジトリ名（空なら自己更新なし）" /></label>
+				<label title="配布先を指定したとき必須。更新するたびに上げる">ランチャーの版 <input type="text" id="launcherVersion" placeholder="1.0.0" /></label>
+				<p class="hint">配布先を入れると、ランチャーは起動時に、そのリポジトリの最新リリースにある署名付きの更新ファイルを調べ、新しければ自動で更新・再起動します。生成時に出力される <code>launcher-update.json</code>・<code>launcher-update.json.sig</code> を、dmg・exe と一緒にリリースへ添付してください。</p>
 				<p class="hint">生成したランチャー（dmg・exe）は、ダウンロードフォルダへ出力されます（GitHubで配布する前提で、R2には置きません）。</p>
 				<label title="正方形のPNG、512px以上推奨">アイコン（任意） <input type="text" id="launcherIconPath" readonly placeholder="未指定（既定の本棚アイコン）" />
 					<span class="btnrow"><button type="button" id="btnPickLauncherIcon">選択</button><button type="button" id="btnClearLauncherIcon">解除</button></span></label>

@@ -353,6 +353,12 @@ async function loadInitialView() {
 	}
 	for (const card of view.cards) placeCard(card);
 
+	// ランチャー自身の更新（配布先が設定されているときだけ動く。更新したら再起動する）
+	invoke('launcher_self_update').catch((e) => {
+		$('selfUpdateNotice').hidden = false;
+		$('selfUpdateNotice').textContent = `ランチャー自身の更新に失敗しました：${e}`;
+	});
+
 	// 起動直後にキャッシュを先に出し、裏でマニフェストを取り直す（オフラインでも画面が出る）
 	invoke('refresh').catch((e) => console.warn('refresh failed', e));
 }
@@ -360,6 +366,11 @@ async function loadInitialView() {
 listen('card-changed', (e) => placeCard(e.payload));
 listen('circle-changed', (e) => renderCircleFooter(e.payload));
 listen('download-progress', (e) => showProgress(e.payload));
+listen('launcher-updating', (e) => {
+	const n = $('selfUpdateNotice');
+	n.hidden = false;
+	n.textContent = `ランチャーの新しい版（${e.payload}）を取得しています。終わると自動で再起動します…`;
+});
 
 $('btnUpdateAll').addEventListener('click', async () => {
 	for (const appId of updatableIds()) {

@@ -210,6 +210,12 @@ struct GenerateRequest {
 	/// ランチャーのアイコン（正方形のPNG画像）。未指定ならスタブ既定のアイコンのまま
 	#[serde(default)]
 	launcher_icon_path: Option<String>,
+	/// ランチャー自身の配布先（GitHub リポジトリのトップページURL）。空なら自己更新なし
+	#[serde(default)]
+	launcher_repo_url: String,
+	/// このランチャーの版（x.y.z）。配布先を指定したときは必須
+	#[serde(default)]
+	launcher_version: String,
 	/// mac dmgのボリューム名・出力ファイル名の基準（通例サークル名やランチャー名）
 	volume_name: String,
 }
@@ -224,6 +230,8 @@ struct GenerateResult {
 	manifest_json: String,
 	manifest_signature_b64: String,
 	manifest_public_key_b64: String,
+	/// 自己更新用の `launcher-update.json`（と `.sig`）を出力フォルダへ書いたときのパス
+	update_file_path: Option<String>,
 }
 
 #[tauri::command]
@@ -238,12 +246,29 @@ async fn generate_launchers(app: tauri::AppHandle, request: GenerateRequest) -> 
 fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result<GenerateResult, String> {
 	let key_info = signing_key::load_or_generate().map_err(|e| e.to_string())?;
 
+	let repo_url = request.launcher_repo_url.trim().to_string();
+	let launcher_version = request.launcher_version.trim().to_string();
+	if !repo_url.is_empty() {
+		if shelf_core::self_update::parse_repo_url(&repo_url).is_none() {
+			return Err("ランチャー配布先のURLは、https://github.com/<ユーザー名>/<リポジトリ名> の形で入力してください".to_string());
+		}
+		let valid_version = !launcher_version.is_empty()
+			&& launcher_version.split('.').count() == 3
+			&& launcher_version.split('.').all(|p| p.parse::<u64>().is_ok());
+		if !valid_version {
+			return Err("ランチャーの版は、1.0.0 のように数字3つをドットでつないで入力してください（配布先を指定したときは必須）".to_string());
+		}
+	}
+	let self_update_on = !repo_url.is_empty();
+
 	let embedded = shelf_core::config::EmbeddedConfig {
 		schema: 1,
 		launcher_name: request.launcher_name.clone(),
 		manifest_url: request.manifest_url.clone(),
 		manifest_public_key: key_info.public_key_b64.clone(),
 		manual_url: request.manual_url.clone(),
+		launcher_repo_url: if self_update_on { repo_url.clone() } else { String::new() },
+		launcher_version: if self_update_on { launcher_version.clone() } else { String::new() },
 		apps: request.apps.iter().map(|a| shelf_core::config::AppEntry {
 			app_id: a.app_id.clone(),
 			app_name: a.app_name.clone(),
@@ -310,6 +335,34 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 		None => (None, Some("win向けのランチャー本体が、この生成ツールに同梱されていません".to_string())),
 	};
 
+	// 自己更新用の更新ファイル（配布物のファイル名・sha256を、マニフェストと同じ鍵で署名する）。
+	// 制作者が、dmg・exeと一緒に GitHub のリリースへ添付する
+	let update_file_path = if self_update_on {
+		let asset = |path: &Option<String>| -> Result<Option<shelf_core::self_update::UpdateAsset>, String> {
+			let Some(p) = path else { return Ok(None); };
+			let p = Path::new(p);
+			let md = std::fs::metadata(p).map_err(|e| e.to_string())?;
+			Ok(Some(shelf_core::self_update::UpdateAsset {
+				asset: p.file_name().unwrap_or_default().to_string_lossy().to_string(),
+				sha256: shelf_core::checksum::file_checksum(p).map_err(|e| e.to_string())?,
+				size: md.len(),
+			}))
+		};
+		let info = shelf_core::self_update::UpdateInfo {
+			schema: 1,
+			version: launcher_version.clone(),
+			mac: asset(&mac_dmg_path)?,
+			win: asset(&win_exe_path)?,
+		};
+		let body = serde_json::to_string(&info).map_err(|e| e.to_string())?;
+		let sig = shelf_core::manifest::sign_body(&key_info.signing_key, body.as_bytes());
+		let path = output_dir.join(shelf_core::self_update::UPDATE_FILE);
+		std::fs::write(&path, &body).map_err(|e| e.to_string())?;
+		std::fs::write(output_dir.join(format!("{}.sig", shelf_core::self_update::UPDATE_FILE)), &sig).map_err(|e| e.to_string())?;
+		Some(path.to_string_lossy().to_string())
+	}
+	else { None };
+
 	Ok(GenerateResult {
 		mac_dmg_path,
 		mac_skipped_reason,
@@ -318,6 +371,7 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 		manifest_json,
 		manifest_signature_b64,
 		manifest_public_key_b64: key_info.public_key_b64,
+		update_file_path,
 	})
 }
 

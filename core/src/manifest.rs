@@ -133,7 +133,7 @@ impl std::fmt::Display for ManifestError {
 	}
 }
 
-fn curl_get(url: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn curl_get(url: &str) -> io::Result<Vec<u8>> {
 	let mut cmd = Command::new(CURL);
 	cmd.arg("-fsSL")	// 失敗時に非ゼロ終了・サイレント（エラーは出す）・リダイレクト追従
 		.arg(url);
