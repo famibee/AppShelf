@@ -26,12 +26,6 @@ base64 = "0.22"
 # 署名鍵の生成（SigningKey::generate）に使う乱数源。本体（shelf_core）は検証のみなので
 # 持たないが、生成ツールは新規鍵を作る必要があるためここでのみ追加する
 rand = "0.8"
-# ホスティング（Cloudflare R2）アップロード。SigV4署名の実装自体はこのSDKに任せる
-# （自前実装は署名バグのリスクが高いため避ける）。aws-config（環境変数等からの
-# 自動解決レイヤー）は使わず、Config::builder で直接エンドポイント・認証情報を
-# 組み立てる（単一の固定認証情報しか扱わないため、自動探索機構は不要。旧
-# patch_gen_gui の実装方針を踏襲）
-aws-sdk-s3 = "1"
 shelf_core = { path = "../../core" }
 # crypto:trueプロジェクトのsettingSnFileName自動計算（uuidv5）に使う。旧ツール（TS側）の
 # `v5(relPath, pass)`と同じRFC4122 UUIDv5アルゴリズムで、実データで一致を確認済み

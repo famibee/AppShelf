@@ -26,9 +26,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 #[cfg(target_os = "windows")]
-const CURL: &str = r"C:\Windows\System32\curl.exe";
+pub const CURL: &str = r"C:\Windows\System32\curl.exe";
 #[cfg(target_os = "macos")]
-const CURL: &str = "/usr/bin/curl";
+pub const CURL: &str = "/usr/bin/curl";
 
 pub fn filename_from_url(url: &str) -> String {
 	url.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("installer").to_string()
