@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/famibee/AppShelf/compare/0.2.1...0.2.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **gen:** R2通信をcurl --aws-sigv4に置き換え、Windowsでは7.75以降のcurl.exeが要る ([1285f6f](https://github.com/famibee/AppShelf/commit/1285f6fa2c511837b7ec4427530c212cf61b50df))
+
 ## [0.2.1](https://github.com/famibee/AppShelf/compare/0.2.0...0.2.1) (2026-12-15)
 
 
