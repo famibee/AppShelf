@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/famibee/AppShelf/compare/0.2.0...0.2.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **gen:** 出力ファイル名をASCIIに限定しGitHubリリースでの変名による食い違いを防ぐ ([efab617](https://github.com/famibee/AppShelf/commit/efab617c31746ea5f646409118d7bdd634790ffe))
+
 ## [0.2.0](https://github.com/famibee/AppShelf/compare/0.1.3...0.2.0) (2026-12-15)
 
 
