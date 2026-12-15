@@ -144,6 +144,17 @@ pub(crate) fn curl_get(url: &str) -> io::Result<Vec<u8>> {
 	Ok(output.stdout)
 }
 
+/// リダイレクトを追ったあとの最終URLを返す（本文は捨てる）
+pub(crate) fn curl_effective_url(url: &str) -> io::Result<String> {
+	let mut cmd = Command::new(CURL);
+	cmd.args(["-fsSL", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{url_effective}"]).arg(url);
+	let output = crate::download::hide_console(&mut cmd).output()?;
+	if !output.status.success() {
+		return Err(io::Error::other(crate::download::curl_failure_message(&output.status, &output.stderr)));
+	}
+	Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 /// base64（標準アルファベット）の ed25519 公開鍵で、本文バイト列に対する署名を検証する。
 /// 署名はbase64エンコードされた64バイトの生署名。
 pub fn verify_signature(public_key_b64: &str, body: &[u8], signature_b64: &str) -> Result<(), String> {

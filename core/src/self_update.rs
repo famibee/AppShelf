@@ -97,6 +97,22 @@ pub fn release_file_url(owner: &str, repo: &str, file: &str) -> String {
 	format!("https://github.com/{owner}/{repo}/releases/latest/download/{file}")
 }
 
+/// `.../releases/tag/v1.2.3` の形のURLから版（`v` を除く）を取り出す。リリースが無いときは None
+pub fn tag_from_release_url(url: &str) -> Option<String> {
+	let tag = url.trim().split_once("/releases/tag/")?.1.split(['/', '?', '#']).next()?;
+	let tag = tag.strip_prefix('v').unwrap_or(tag);
+	(!tag.is_empty()).then(|| tag.to_string())
+}
+
+/// リポジトリの最新リリースの版を調べる。`/releases/latest` がリダイレクトする先のURLを見るだけで、
+/// GitHub API は使わない。通知専用（取得物は実行しない）
+pub fn fetch_latest_version(repo_url: &str) -> Result<Option<String>, UpdateError> {
+	let (owner, repo) = parse_repo_url(repo_url).ok_or_else(|| UpdateError::Parse(format!("GitHub のリポジトリの形ではない: {repo_url}")))?;
+	manifest::curl_effective_url(&format!("https://github.com/{owner}/{repo}/releases/latest"))
+		.map(|u| tag_from_release_url(&u))
+		.map_err(|e| UpdateError::Fetch(e.to_string()))
+}
+
 /// 更新ファイルの本文をパースする
 pub fn parse_update(body: &[u8]) -> Result<UpdateInfo, UpdateError> {
 	serde_json::from_slice(body).map_err(|e| UpdateError::Parse(e.to_string()))
@@ -303,6 +319,13 @@ mod tests {
 		assert_eq!(parse_repo_url("https://github.com/o"), None);
 		assert_eq!(parse_repo_url("https://github.com/o/r r"), None);
 		assert_eq!(parse_repo_url(""), None);
+	}
+
+	#[test]
+	fn tag_from_release_url_reads_the_version() {
+		assert_eq!(tag_from_release_url("https://github.com/o/r/releases/tag/v0.2.0"), Some("0.2.0".to_string()));
+		assert_eq!(tag_from_release_url("https://github.com/o/r/releases/tag/0.2.0?x=1"), Some("0.2.0".to_string()));
+		assert_eq!(tag_from_release_url("https://github.com/o/r/releases"), None);
 	}
 
 	#[test]

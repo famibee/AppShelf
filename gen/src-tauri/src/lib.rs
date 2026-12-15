@@ -160,6 +160,38 @@ async fn check_public_urls(urls: Vec<String>) -> Result<Vec<UrlCheck>, String> {
 	}).await.map_err(|e| e.to_string())?
 }
 
+// --- 生成ツール自身の新しい版の通知 ---
+// 通知だけ。取得も実行もしない（リリースページを開くのは利用者の操作）。
+
+const GENERATOR_REPO_URL: &str = "https://github.com/famibee/AppShelf";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeneratorUpdate {
+	latest: String,
+	current: String,
+	url: String,
+}
+
+/// 最新リリースの版が今の版より新しければ返す。取得に失敗したら Err（画面は黙って無視してよい）
+#[tauri::command]
+async fn check_generator_update(app: tauri::AppHandle) -> Result<Option<GeneratorUpdate>, String> {
+	let current = app.package_info().version.to_string();
+	tauri::async_runtime::spawn_blocking(move || {
+		let latest = shelf_core::self_update::fetch_latest_version(GENERATOR_REPO_URL).map_err(|e| e.to_string())?;
+		Ok(latest.filter(|l| shelf_core::version::is_newer(l, &current)).map(|latest| GeneratorUpdate {
+			url: format!("{GENERATOR_REPO_URL}/releases/latest"),
+			latest,
+			current,
+		}))
+	}).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+	shelf_core::download::open_url(&url).map_err(|e| e.to_string())
+}
+
 // --- 署名鍵 ---
 
 #[tauri::command]
@@ -393,6 +425,8 @@ pub fn run() {
 			check_public_urls,
 			default_output_dir,
 			load_signing_public_key,
+			check_generator_update,
+			open_url,
 			generate_launchers,
 			r2::r2_load_config,
 			r2::r2_save_config,

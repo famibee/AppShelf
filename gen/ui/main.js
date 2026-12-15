@@ -1505,3 +1505,16 @@ async function checkApp(app) {
 	}
 }
 setInterval(() => { const a = apps.find((x) => x.id === selectedAppId); if (a) checkApp(a); }, 30000);
+
+// 生成ツール自身の新しい版の通知（通知だけ。取得・実行はしない。失敗しても黙って無視する）
+invoke('check_generator_update').then((u) => {
+	if (!u) return;
+	const n = $('updateNotice');
+	n.hidden = false;
+	n.textContent = `ランチャー生成ツールの新しい版 ${u.latest}（今は ${u.current}）があります。`;
+	const a = document.createElement('button');
+	a.type = 'button';
+	a.textContent = 'リリースページを開く';
+	a.addEventListener('click', () => invoke('open_url', {url: u.url}));
+	n.append(' ', a);
+}).catch((e) => console.warn('generator update check failed', e));
