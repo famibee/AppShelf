@@ -248,8 +248,38 @@ struct GenerateRequest {
 	/// このランチャーの版（x.y.z）。配布先を指定したときは必須
 	#[serde(default)]
 	launcher_version: String,
-	/// mac dmgのボリューム名・出力ファイル名の基準（通例サークル名やランチャー名）
+	/// mac dmgのボリューム名（日本語可）と、出力ファイル名の基準（ASCII 英数字・`-`・`_`・`.` 以外は除く）
 	volume_name: String,
+}
+
+/// 出力ファイル名（拡張子を除く）。GitHub のリリースは、添付ファイル名の ASCII 英数字・`.`・`-`・`_` 以外を
+/// 取り除く／変える（日本語は消え、空白は `.` になる）。食い違わないよう、最初からその範囲に収める。
+/// 何も残らなければ `Launcher`。ボリューム名（dmg を開いたときの表示）は変えない。
+fn ascii_file_stem(name: &str) -> String {
+	let s: String = name.chars()
+		.map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else if c.is_whitespace() { '-' } else { '\0' })
+		.filter(|&c| c != '\0').collect();
+	let s = s.trim_matches(['.', '-', '_']).to_string();
+	if s.is_empty() { "Launcher".to_string() } else { s }
+}
+
+#[cfg(test)]
+mod file_stem_tests {
+	use super::ascii_file_stem;
+	#[test]
+	fn keeps_ascii_and_turns_spaces_into_hyphens() {
+		assert_eq!(ascii_file_stem("Famibee Game Launcher"), "Famibee-Game-Launcher");
+	}
+	#[test]
+	fn drops_non_ascii_characters() {
+		assert_eq!(ascii_file_stem("活動漫画屋 作品ランチャー"), "Launcher");
+		assert_eq!(ascii_file_stem("Famibee 作品ランチャー"), "Famibee");
+	}
+	#[test]
+	fn never_returns_empty_or_path_separators() {
+		assert_eq!(ascii_file_stem(""), "Launcher");
+		assert_eq!(ascii_file_stem("../a/b"), "ab");
+	}
 }
 
 #[derive(Debug, Serialize)]
@@ -343,10 +373,13 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 			return Err(format!("アイコン画像が見つからない: {}", p.display()));
 		}
 
+	// 出力ファイル名は ASCII だけにする（日本語名は GitHub のリリースが「default.exe」等に変名し、更新ファイルと食い違うため）
+	let file_stem = ascii_file_stem(&request.volume_name);
+
 	// dmg の作成と再署名は mac の標準コマンドが要る。Windows では win 版だけを作る
 	let (mac_dmg_path, mac_skipped_reason) = if cfg!(target_os = "macos") {
 		let app_template = stub_build::unpack_mac_stub(stubs).map_err(|e| e.to_string())?;
-		let out_dmg = output_dir.join(format!("{}.dmg", request.volume_name));
+		let out_dmg = output_dir.join(format!("{file_stem}.dmg"));
 		let result = stub_build::stamp_and_resign_mac_app(&app_template, &config_json, &request.volume_name, &out_dmg, icon_path.as_deref());
 		// app_templateは一時ディレクトリ内（unpack_mac_stubが作ったもの）。
 		// stamp_and_resign_mac_appは複製元として参照するだけで消さないので、ここで片付ける
@@ -360,7 +393,7 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 
 	let (win_exe_path, win_skipped_reason) = match stub_build::find_win_stub(stubs) {
 		Some(stub_exe) => {
-			let out_exe = output_dir.join(format!("{}.exe", request.volume_name));
+			let out_exe = output_dir.join(format!("{file_stem}.exe"));
 			stub_build::stamp_win_exe(&stub_exe, &config_json, &out_exe, icon_path.as_deref()).map_err(|e| e.to_string())?;
 			(Some(out_exe.to_string_lossy().to_string()), None)
 		}
