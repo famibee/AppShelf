@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/famibee/AppShelf/compare/0.1.3...0.2.0) (2026-12-15)
+
+
+### Features
+
+* **gen:** 生成ツール自身の新しい版を通知する ([80956d9](https://github.com/famibee/AppShelf/commit/80956d9598a83d50bfc46cc792b4b4b503964d9b))
+* **launcher:** GitHub のリリースを見てランチャー自身を自動更新する ([ec917a3](https://github.com/famibee/AppShelf/commit/ec917a3e7432f132286e2c1f209af67920348d5d))
+
 ## [0.1.3](https://github.com/famibee/AppShelf/compare/0.1.2...0.1.3) (2026-12-14)
 
 
