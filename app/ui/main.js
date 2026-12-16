@@ -88,6 +88,18 @@ async function onLaunchClick(card, btn) {
 	}
 }
 
+// 自動で更新できなかったことを知らせ、ダウンロード先のフォルダを開けるようにする。
+// フォルダのパスは長く、ダイアログでは途中で切れるので、文には入れない
+async function notifyWithFolder(message) {
+	if (!await askYesNo(message, 'フォルダを開く', '閉じる')) return;
+	try {
+		await invoke('open_download_folder');
+	}
+	catch (e) {
+		await notify(`フォルダを開けませんでした：${e}`);
+	}
+}
+
 // 更新は1つずつ処理する（回線とインストーラーが取り合うため）
 async function updateCard(appId) {
 	if (busy.has(appId)) return;
@@ -117,8 +129,11 @@ async function updateCard(appId) {
 	if (failure !== undefined) {
 		await notify(`「${cards.get(appId).appName}」の更新に失敗しました：${failure}`);
 	}
+	else if (outcome.startsWith('openFailed:')) {
+		await notifyWithFolder(`「${cards.get(appId).appName}」の更新に失敗しました：自動での更新ができず、取得したファイルも開けませんでした（${outcome.slice('openFailed:'.length)}）。セキュリティソフトが止めた可能性があります。`);
+	}
 	else if (outcome === 'downloadedOnly') {
-		await notify('自動での更新ができなかったため、取得したファイルを開きました。表示されたインストーラーの指示に従ってください。');
+		await notifyWithFolder('自動での更新ができなかったため、取得したファイルを開きました。表示されたインストーラーの指示に従ってください。インストーラーが表示されない場合は、セキュリティソフトが止めた可能性があります。');
 	}
 	busy.delete(appId);
 	refreshNode(appId);

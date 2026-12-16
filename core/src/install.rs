@@ -23,8 +23,9 @@ use std::process::Command;
 pub enum InstallOutcome {
 	/// 自動インストールが完了した
 	Installed,
-	/// 自動インストールに失敗・権限等に止められたため、取得しただけで開いて利用者に委ねた
-	DownloadedOnly(PathBuf),
+	/// 自動インストールに失敗・権限等に止められたため、取得しただけで開いて利用者に委ねた。
+	/// `open_error` は、その「開く」も失敗したときの理由
+	DownloadedOnly { path: PathBuf, open_error: Option<String> },
 }
 
 #[derive(Debug)]
@@ -186,8 +187,8 @@ pub fn install_update(artifact: &OsArtifact, app_name: &str, dest_dir: &Path, ap
 		Ok(()) => Ok(InstallOutcome::Installed),
 		Err(_e) => {
 			// 自動インストールに失敗・権限等に止められた場合は「取得して開くだけ」に退避する
-			let _ = download::open_downloaded_file(&path);
-			Ok(InstallOutcome::DownloadedOnly(path))
+			let open_error = download::open_downloaded_file(&path).err().map(|e| e.to_string());
+			Ok(InstallOutcome::DownloadedOnly { path, open_error })
 		}
 	}
 }
@@ -214,10 +215,13 @@ mod tests {
 		let fake_download = dir.join("fake-installer.bin");
 		std::fs::write(&fake_download, b"not the real content").unwrap();
 
-		let url = format!("file://{}", fake_download.display());
+		// Windowsのパス（`C:\...`）も正しいfile URLにする
+		let path = fake_download.display().to_string().replace('\\', "/");
+		let url = format!("file:///{}", path.trim_start_matches('/'));
 		let artifact = sample_artifact("0000000000000000000000000000000000000000000000000000000000000000", &url);
 
-		let result = install_update(&artifact, "NoSuchApp", &dir, &PathBuf::from("/Applications"), &AtomicBool::new(false));
+		// 取得先は別フォルダにする（同じだと、curlが取得元を上書きする）
+		let result = install_update(&artifact, "NoSuchApp", &dir.join("out"), &PathBuf::from("/Applications"), &AtomicBool::new(false));
 		assert!(matches!(result, Err(InstallError::ChecksumMismatch { .. })));
 
 		std::fs::remove_dir_all(&dir).unwrap();

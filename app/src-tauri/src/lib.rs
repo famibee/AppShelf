@@ -274,10 +274,11 @@ async fn install_update(app: AppHandle, state: tauri::State<'_, AppState>, app_i
 	let card = build_card(&entry, manifest_opt.as_ref(), state.fetched.load(Ordering::Relaxed));
 	let _ = app.emit("card-changed", &card);
 
-	Ok(match outcome {
-		install::InstallOutcome::Installed => "installed".to_string(),
-		install::InstallOutcome::DownloadedOnly(_) => "downloadedOnly".to_string(),
-	})
+	match outcome {
+		install::InstallOutcome::Installed => Ok("installed".to_string()),
+		install::InstallOutcome::DownloadedOnly { open_error: None, .. } => Ok("downloadedOnly".to_string()),
+		install::InstallOutcome::DownloadedOnly { open_error: Some(e), .. } => Ok(format!("openFailed:{e}")),
+	}
 }
 
 /// 取得中のダウンロードを中断する。取得中でなければ何もしない
@@ -345,6 +346,14 @@ async fn launcher_self_update(app: AppHandle, state: tauri::State<'_, AppState>)
 	Ok("updating".to_string())
 }
 
+/// ダウンロード先のフォルダを、OSのファイル管理（エクスプローラー・Finder）で開く。
+/// 開く場所はここで決め、画面側からパスを受け取らない
+#[tauri::command]
+fn open_download_folder(app: AppHandle) -> Result<(), String> {
+	let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("downloads");
+	download::open_url(&dir.to_string_lossy()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
 	download::open_url(&url).map_err(|e| e.to_string())
@@ -388,6 +397,7 @@ pub fn run() {
 			pick_legacy_installer,
 			launcher_self_update,
 			open_url,
+			open_download_folder,
 		])
 		.run(tauri::generate_context!())
 		.expect("error while running tauri application");

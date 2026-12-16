@@ -54,6 +54,8 @@ Avast（アバスト）が生成ツールやランチャーを隔離・削除し
 
 例外に入れたフォルダは Avast の検査から外れる。入れるのは、自分で用意した生成ツールとランチャーだけにする。
 
+ランチャーの「更新」で取得したインストーラーが止められるときは、ダウンロード先 `%LOCALAPPDATA%\com.famibee.appshelf\downloads` を例外に追加し、更新が済んだら外す。
+
 ### 使う前に
 
 - インストーラーの中身を読むために 7-Zip を入れておく（mac: `brew install sevenzip`、Windows: [7-Zip 公式](https://www.7-zip.org/)のインストーラー）。
