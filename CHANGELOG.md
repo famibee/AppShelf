@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/famibee/AppShelf/compare/0.2.2...0.2.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **launcher:** 取得したインストーラーを開けなかったときに「開きました」と表示しない ([13a210a](https://github.com/famibee/AppShelf/commit/13a210ac1629389812227e8d1451e566e6ecf6ef))
+
 ## [0.2.2](https://github.com/famibee/AppShelf/compare/0.2.1...0.2.2) (2026-12-15)
 
 
