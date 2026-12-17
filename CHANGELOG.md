@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/famibee/AppShelf/compare/0.2.3...0.2.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* 濁点を含む作品のWindowsでの起動と、版の表示を修正 ([d372999](https://github.com/famibee/AppShelf/commit/d372999ea15daaa895ee7f3ebef23bb4a32d2d65))
+
 ## [0.2.3](https://github.com/famibee/AppShelf/compare/0.2.2...0.2.3) (2026-12-16)
 
 
