@@ -189,14 +189,17 @@ function showProgress({ appId, received, total }) {
 function renderVersion(versionEl, card) {
 	versionEl.textContent = '';
 	const { installedVersion: local, latestVersion: latest } = card;
-	if (UPDATABLE_STATES.has(card.status) && local && latest && local !== latest) {
+	// 確認が必要な作品も、このOS向けの配布物があれば同じ表記にする
+	const updatable = UPDATABLE_STATES.has(card.status) || (card.status === 'needsConfirmation' && card.hasArtifact && card.latestIsNewer);
+	if (updatable && local && latest && local !== latest) {
 		versionEl.append(`${local} → `, el('span', latest, 'versionNew'));
 	}
 	else if (LOCAL_INSTALL_STATES.has(card.status) && local) {
 		versionEl.textContent = `v${local}`;
 	}
-	// このOS向けの配布物が無いときの「最新」は他OSの版なので出さない（誤解のもと）
-	else if (latest && card.status !== 'noUpdateForOs') {
+	// このOS向けの配布物が無いときの「最新」は他OSの版なので出さない（誤解のもと）。
+	// イベント配布のみの作品は配布物を持たないので、版は出す
+	else if (latest && (card.hasArtifact || card.status === 'notInstalledEventOnly')) {
 		versionEl.textContent = `最新: ${latest}`;
 	}
 }
@@ -221,7 +224,7 @@ async function onPickLegacyInstallerClick(card, btn) {
 			}
 			else if (await askYesNo('確認できました。最新版に更新しますか？', '更新', 'キャンセル')
 				&& await updateCard(card.appId) === 'installed') {
-				// 更新後も自動判定できない版だと、カードの表示が変わらないので知らせる
+				// 更新後も自動判定できない版だと、カードの状態が「確認が必要」のままなので知らせる
 				await notify('最新版に更新しました。');
 			}
 		}

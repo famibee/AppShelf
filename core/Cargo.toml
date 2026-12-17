@@ -20,6 +20,9 @@ sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+# Windowsのファイル名の照合でNFCとNFDを同じ名前とみなすため（detect.rs）。
+# url経由で依存木に元からあり、取得するcrateは増えない
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # 本体コード（manifest.rs）は検証（verify_strict）のみ使う。鍵生成・署名はテスト側
 # （dev-fixtures生成含む）でのみ使うが、どちらもランダム性は要らない操作なので
 # デフォルト機能で足りる（rand_core機能はSigningKey::generate用で不要）

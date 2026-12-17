@@ -2,7 +2,7 @@
 // Tauriコマンドへの薄い配線と、状態管理・イベント通知だけを担う（Lockstepと同じ作り）。
 
 use serde::Serialize;
-use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, self_update, status};
+use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, self_update, status, version};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,6 +29,8 @@ struct CardDto {
 	status: String,
 	installed_version: Option<String>,
 	latest_version: Option<String>,
+	/// 最新の版が手元の版より新しい（どちらかが読めなければfalse）
+	latest_is_newer: bool,
 	event_only: bool,
 	/// このOS向けの配布物が最新の情報にあるか（無ければ更新を尋ねない）
 	has_artifact: bool,
@@ -117,8 +119,12 @@ fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>, f
 	let installed_version = match &local {
 		inspect::LocalState::Installed { version, .. } => version.clone(),
 		inspect::LocalState::NotGenuine { version, .. } => version.clone(),
+		inspect::LocalState::NeedsConfirmation { version } => version.clone(),
 		_ => None,
 	};
+
+	let latest_version = manifest_app.map(|a| a.latest.version.clone());
+	let latest_is_newer = matches!((&latest_version, &installed_version), (Some(l), Some(i)) if version::is_newer(l, i));
 
 	CardDto {
 		app_id: entry.app_id.clone(),
@@ -127,7 +133,8 @@ fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>, f
 		summary: manifest_app.map(|a| a.summary.clone()).unwrap_or_default(),
 		status: status_label(&card_status),
 		installed_version,
-		latest_version: manifest_app.map(|a| a.latest.version.clone()),
+		latest_version,
+		latest_is_newer,
 		event_only: manifest_app.map(|a| a.event_only).unwrap_or(false),
 		has_artifact: artifact.is_some(),
 		unlisted: fetched && manifest_app.is_none(),

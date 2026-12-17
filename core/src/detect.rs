@@ -2,6 +2,7 @@
 // sn_extension 側の src/LegacyAppCheck.ts の candidateInstallPaths() / detectInstalledApp() の移植。
 // レジストリは見ない。実在確認だけ（fs のみ）。
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,9 +57,29 @@ pub fn find_installed_app(
 	mac_applications_dir: &Path,
 	win_install_base_dirs: &[PathBuf],
 ) -> Option<PathBuf> {
-	candidate_install_paths(app_name, platform, mac_applications_dir, win_install_base_dirs)
-		.into_iter()
-		.find(|p| p.exists())
+	let candidates = candidate_install_paths(app_name, platform, mac_applications_dir, win_install_base_dirs);
+	// 全候補の完全一致が先。正規化違いの古いフォルダが、別の場所の完全一致より優先されないように
+	candidates.iter().find(|p| p.exists()).cloned()
+		.or_else(|| candidates.iter().find_map(|p| existing_path(p)))
+}
+
+// `path` が実在すればそのまま返す。無ければ、同じフォルダからUnicode正規化（NFC/NFD）と
+// 大文字小文字だけが違う名前を探して、ディスク上の実際の名前で返す。WindowsのNTFSは両者を別の名前として扱うが、
+// electron-builderの成果物はpackage.jsonの書き方しだいでNFDの名前（`ゲ`＝`ケ`＋濁点）になり、
+// ランチャーが持つappName（NFC）と一致しないことがある
+fn existing_path(path: &Path) -> Option<PathBuf> {
+	if path.exists() { return Some(path.to_path_buf()); }
+	find_normalized(path.parent()?, path.file_name()?.to_str()?)
+}
+
+fn find_normalized(dir: &Path, name: &str) -> Option<PathBuf> {
+	let nfc = ComposingNormalizerBorrowed::new_nfc();
+	let key = |s: &str| nfc.normalize(s).to_lowercase();	// NTFSと同じく大文字小文字は区別しない
+	let wanted = key(name);
+	std::fs::read_dir(dir).ok()?
+		.filter_map(|e| e.ok())
+		.find(|e| e.file_name().to_str().is_some_and(|n| key(n) == wanted))
+		.map(|e| e.path())
 }
 
 // electron-builder の既定レイアウトから app.asar のパスを推測する。
@@ -98,10 +119,7 @@ pub fn installed_binary_path(install_path: &Path, platform: Platform, app_name: 
 				.map(|e| e.path())
 				.find(|p| p.is_file())
 		}
-		Platform::Windows => {
-			let p = install_path.join(format!("{app_name}.exe"));
-			if p.exists() { Some(p) } else { None }
-		}
+		Platform::Windows => existing_path(&install_path.join(format!("{app_name}.exe"))),
 		Platform::Other => None,
 	}
 }
@@ -214,6 +232,21 @@ mod tests {
 			Some(dir.join("MyGame.app")),
 		);
 		assert_eq!(find_installed_app("NoSuchGame", Platform::Mac, &dir, &[]), None);
+
+		std::fs::remove_dir_all(&dir).unwrap();
+	}
+
+	// mac（APFS）の `exists()` は正規化の違いを吸収するので、フォルダを走査する側を直接確かめる
+	#[test]
+	fn find_normalized_matches_nfd_file_name_with_nfc_query() {
+		let dir = std::env::temp_dir().join(format!("shelf_test_nfd_{}", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let nfd = "\u{30b1}\u{3099}\u{30fc}\u{30e0}.exe";	// ゲーム（分解形）
+		std::fs::write(dir.join(nfd), b"").unwrap();
+
+		assert_eq!(find_normalized(&dir, "\u{30b2}\u{30fc}\u{30e0}.exe"), Some(dir.join(nfd)));
+		assert_eq!(find_normalized(&dir, "\u{30b1}\u{30fc}\u{30e0}.exe"), None);	// 濁点の有無は別の名前
+		assert_eq!(find_normalized(&dir, "\u{30b2}\u{30fc}\u{30e0}.EXE"), Some(dir.join(nfd)));
 
 		std::fs::remove_dir_all(&dir).unwrap();
 	}

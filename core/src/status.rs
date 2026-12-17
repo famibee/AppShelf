@@ -51,7 +51,7 @@ pub fn decide_status(
 ) -> CardStatus {
 	// 自動検出に失敗していても②フォールバック（当時のインストーラーを選ばせる）は
 	// マニフェストの成否と無関係に使えるので、マニフェスト欠落チェックより先に判定する
-	if matches!(local, LocalState::NeedsConfirmation) {
+	if matches!(local, LocalState::NeedsConfirmation { .. }) {
 		return CardStatus::NeedsConfirmation;
 	}
 
@@ -62,7 +62,7 @@ pub fn decide_status(
 
 	match local {
 		LocalState::NotInstalled => CardStatus::NotInstalled { event_only: app.event_only },
-		LocalState::NeedsConfirmation => unreachable!("上で処理済み"),
+		LocalState::NeedsConfirmation { .. } => unreachable!("上で処理済み"),
 		// 体験版等と確認された場合は版・archの突き合わせをしない（起動・購入案内のみ）
 		LocalState::NotGenuine { .. } => CardStatus::NotGenuine,
 		LocalState::Installed { arch, version: installed_version, .. } => {
@@ -138,8 +138,8 @@ mod tests {
 	#[test]
 	fn needs_confirmation_passes_through_regardless_of_manifest() {
 		let app = app_with_version("1.0.0");
-		assert_eq!(decide_status(&LocalState::NeedsConfirmation, Some(&app), None), CardStatus::NeedsConfirmation);
-		assert_eq!(decide_status(&LocalState::NeedsConfirmation, None, None), CardStatus::NeedsConfirmation);
+		assert_eq!(decide_status(&LocalState::NeedsConfirmation { version: None }, Some(&app), None), CardStatus::NeedsConfirmation);
+		assert_eq!(decide_status(&LocalState::NeedsConfirmation { version: None }, None, None), CardStatus::NeedsConfirmation);
 	}
 
 	#[test]

@@ -272,7 +272,7 @@ mod file_stem_tests {
 	}
 	#[test]
 	fn drops_non_ascii_characters() {
-		assert_eq!(ascii_file_stem("活動漫画屋 作品ランチャー"), "Launcher");
+		assert_eq!(ascii_file_stem("サンプル工房 作品ランチャー"), "Launcher");
 		assert_eq!(ascii_file_stem("Famibee 作品ランチャー"), "Famibee");
 	}
 	#[test]

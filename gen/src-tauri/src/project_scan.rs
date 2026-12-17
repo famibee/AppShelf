@@ -83,11 +83,10 @@ pub fn scan_project_folder(project_folder: &Path) -> ProjectScanResult {
 		return result;
 	};
 
-	// electron-builderはproductNameでインストール先（/Applications/<productName>.app等）を
-	// 決めるため、appNameはこれを最優先にする（build.productNameはelectron-builder設定直書き時の
-	// フォールバック）
-	result.app_name = pkg.get("productName").and_then(|v| v.as_str())
-		.or_else(|| pkg.pointer("/build/productName").and_then(|v| v.as_str()))
+	// インストール先や実行ファイルの名前は、electron-builderの優先順
+	// （build.productName → productName → name）で決まるので、appNameも同じ順にする
+	result.app_name = pkg.pointer("/build/productName").and_then(|v| v.as_str())
+		.or_else(|| pkg.get("productName").and_then(|v| v.as_str()))
 		.or_else(|| pkg.get("name").and_then(|v| v.as_str()))
 		.unwrap_or_default()
 		.to_string();
@@ -328,6 +327,17 @@ mod tests {
 
 		let result = scan_project_folder(&dir);
 		assert!(result.warnings.iter().any(|w| w.contains("package.json")));
+
+		std::fs::remove_dir_all(&dir).unwrap();
+	}
+
+	#[test]
+	fn scan_project_folder_prefers_build_product_name_like_electron_builder() {
+		let dir = std::env::temp_dir().join(format!("shelf_gen_test_scan_build_name_{}", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(dir.join("package.json"), r#"{"name":"my-game","productName":"表の名前","build":{"productName":"ビルドの名前"}}"#).unwrap();
+
+		assert_eq!(scan_project_folder(&dir).app_name, "ビルドの名前");
 
 		std::fs::remove_dir_all(&dir).unwrap();
 	}

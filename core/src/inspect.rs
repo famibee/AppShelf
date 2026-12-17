@@ -17,8 +17,8 @@ pub enum LocalState {
 	NotGenuine { checksum: String, arch: Option<detect::Arch>, version: Option<String> },
 	/// setting.sn自体が読めなかった（asarが無い・想定外の構成等）。インストーラー本体
 	/// チェックサムによるフォールバック（②）が使える＝購入者に当時のインストーラーを
-	/// 選んでもらえば判定できる
-	NeedsConfirmation,
+	/// 選んでもらえば判定できる。版（package.json）は読めれば持つ（表示用）
+	NeedsConfirmation { version: Option<String> },
 }
 
 /// asarルートの package.json から "version" フィールドだけを読む。
@@ -43,26 +43,28 @@ pub fn inspect_local(
 	// setting.snが読めたかどうかと、読めた場合のチェックサム一致可否は別に扱う
 	// （「読めたが一致しない」＝NotGenuine、「読めなかった」＝NeedsConfirmationの材料、
 	// という2つの異なる意味を同じNoneに潰さないため）
-	let extraction = (|| -> Option<(bool, String, Option<detect::Arch>, Option<String>)> {
-		let asar_path = detect::asar_path_for_install(&install_path, platform)?;
+	let asar_path = detect::asar_path_for_install(&install_path, platform);
+	// 版は setting.sn と別に読む（古い版は setting.sn が見つからなくても版は読める）
+	let version = asar_path.as_deref().and_then(read_installed_version);
+	let extraction = (|| -> Option<(bool, String, Option<detect::Arch>)> {
+		let asar_path = asar_path?;
 		let setting_sn = asar::extract_by_basename(&asar_path, &entry.setting_sn_file_name).ok()?;
 		let is_genuine = checksum::matches_any_known_checksum(&setting_sn, &entry.checksum_setting);
 		let hash = checksum::checksum_hex(&setting_sn);
 		let arch = detect::detect_installed_arch(&install_path, platform, &entry.app_name);
-		let version = read_installed_version(&asar_path);
-		Some((is_genuine, hash, arch, version))
+		Some((is_genuine, hash, arch))
 	})();
 
 	match extraction {
-		Some((true, checksum, arch, version)) => LocalState::Installed { checksum, arch, version },
-		Some((false, checksum, arch, version)) => LocalState::NotGenuine { checksum, arch, version },
+		Some((true, checksum, arch)) => LocalState::Installed { checksum, arch, version },
+		Some((false, checksum, arch)) => LocalState::NotGenuine { checksum, arch, version },
 		None => {
 			if entry.checksum_installer.is_empty() {
 				// setting.snが読めず、購入者チェックの材料（インストーラー本体の
 				// チェックサム）も無い＝これ以上は判定できない。カードを出さない
 				LocalState::NotInstalled
 			} else {
-				LocalState::NeedsConfirmation
+				LocalState::NeedsConfirmation { version }
 			}
 		}
 	}
@@ -186,7 +188,23 @@ mod tests {
 		let entry = app_entry("MyGame", vec!["irrelevant"], vec!["installer-checksum"]);
 		let result = inspect_local(&entry, detect::Platform::Mac, &dir, &[]);
 
-		assert_eq!(result, LocalState::NeedsConfirmation);
+		assert_eq!(result, LocalState::NeedsConfirmation { version: None });
+		fs::remove_dir_all(&dir).unwrap();
+	}
+
+	#[test]
+	fn needs_confirmation_keeps_installed_version_when_package_json_is_readable() {
+		let dir = std::env::temp_dir().join(format!("shelf_inspect_test_needsconfirm_ver_{}", std::process::id()));
+		fs::create_dir_all(&dir).unwrap();
+
+		let pkg = br#"{"version":"1.0.0"}"#;
+		let header = format!(r#"{{"files":{{"package.json":{{"size":{},"offset":"0"}}}}}}"#, pkg.len());
+		setup_installed_app(&dir, "MyGame", &asar::build_fake_asar(&header, pkg));
+
+		let entry = app_entry("MyGame", vec!["irrelevant"], vec!["installer-checksum"]);
+		let result = inspect_local(&entry, detect::Platform::Mac, &dir, &[]);
+
+		assert_eq!(result, LocalState::NeedsConfirmation { version: Some("1.0.0".to_string()) });
 		fs::remove_dir_all(&dir).unwrap();
 	}
 
