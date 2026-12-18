@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/famibee/AppShelf/compare/0.2.4...0.3.0) (2026-12-18)
+
+
+### Features
+
+* 自動更新パッチを使わない意思表示と、当時のインストーラー確認の表示を改善 ([50f5df6](https://github.com/famibee/AppShelf/commit/50f5df6783bec79552f7ea9c5438f049253e7a45))
+
 ## [0.2.4](https://github.com/famibee/AppShelf/compare/0.2.3...0.2.4) (2026-12-17)
 
 
