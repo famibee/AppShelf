@@ -19,6 +19,22 @@ async function askYesNo(message, okLabel, cancelLabel) {
 	if (dlg && dlg.ask) return dlg.ask(String(message), {title: 'ランチャー', kind: 'info', okLabel, cancelLabel});
 	return window.confirm(message);
 }
+
+// 作品のアイコンを添えた確認。<dialog> で出す（Esc・「キャンセル」は false）
+function askWithIcon(message, okLabel, cancelLabel, iconPngBase64) {
+	const dlg = document.getElementById('confirmDialog');
+	const icon = document.getElementById('confirmIcon');
+	icon.hidden = !iconPngBase64;
+	if (iconPngBase64) icon.src = `data:image/png;base64,${iconPngBase64}`;
+	document.getElementById('confirmMessage').textContent = message;
+	document.getElementById('confirmOk').textContent = okLabel;
+	document.getElementById('confirmCancel').textContent = cancelLabel;
+	dlg.returnValue = 'cancel';
+	return new Promise((resolve) => {
+		dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+		dlg.showModal();
+	});
+}
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
@@ -222,10 +238,8 @@ async function onPickLegacyInstallerClick(card, btn) {
 						: '最新版の情報を取得できていません。「更新を確認」を押してから、もう一度インストーラーを選んでください。';
 				await notify(`確認できました。ただし、${reason}`);
 			}
-			else if (await askYesNo('確認できました。最新版に更新しますか？', '更新', 'キャンセル')
-				&& await updateCard(card.appId) === 'installed') {
-				// 更新後も自動判定できない版だと、カードの状態が「確認が必要」のままなので知らせる
-				await notify('最新版に更新しました。');
+			else if (await askWithIcon('確認できました。最新版に更新しますか？', '更新', 'キャンセル', cards.get(card.appId).iconPngBase64)) {
+				await updateCard(card.appId);
 			}
 		}
 		else {
@@ -286,7 +300,7 @@ function applyCard(node, card) {
 		actions.appendChild(makeButton('更新', () => updateCard(card.appId), 'btnPrimary'));
 	}
 	if (card.status === 'needsConfirmation') {
-		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target)));
+		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target), 'btnPrimary'));
 	}
 	// 製品版と確かめられないときは、入手先と説明への出口を出す
 	if (card.status === 'notGenuine' || card.status === 'needsConfirmation') {

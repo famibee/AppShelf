@@ -164,3 +164,18 @@ footer nav a:hover { text-decoration: underline; }
 .cardSummary { white-space: pre-line; }
 
 #selfUpdateNotice { margin: 12px 16px 0; }
+
+/* 作品のアイコン付きの確認ダイアログ */
+#confirmDialog {
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--card-bg);
+	color: var(--text);
+	padding: 18px 20px;
+	max-width: 420px;
+}
+#confirmDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.confirmBody { display: flex; gap: 14px; align-items: flex-start; }
+#confirmIcon { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+#confirmMessage { margin: 0; line-height: 1.6; white-space: pre-wrap; }
+.confirmActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

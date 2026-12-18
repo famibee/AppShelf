@@ -61,6 +61,20 @@
 		</div>
 	</template>
 
+	<!-- 作品のアイコン付きの確認（標準ダイアログはアイコンを差し替えられないため、ここだけ自前） -->
+	<dialog id="confirmDialog">
+		<form method="dialog">
+			<div class="confirmBody">
+				<img id="confirmIcon" alt="" hidden />
+				<p id="confirmMessage"></p>
+			</div>
+			<div class="confirmActions">
+				<button type="submit" value="cancel" id="confirmCancel" class="btnAction"></button>
+				<button type="submit" value="ok" id="confirmOk" class="btnPrimary"></button>
+			</div>
+		</form>
+	</dialog>
+
 	<script src="main.js"></script>
 </body>
 </html>

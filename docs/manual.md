@@ -147,7 +147,7 @@ GitHub で、**ランチャーの版を上げて**生成し直し、新しいリ
 
 1. 元（`doc/prj`）
 2. 暗号化出力（`doc_crypto/prj`）
-3. `main.sn` の update_check（url）。パッチを使わない作品では無視してかまいません。
+3. `main.sn` の update_check（url）。パッチを使わない作品は、この上の「SKYNovel自動更新パッチの利用」のチェックを外すと、この工程が「使わない意思表示」として ✓ になります。
 4. mac 版のビルド（dmg）
 5. Windows 版のビルド（exe）
 6. 更新ファイル一式（`_index.json`）

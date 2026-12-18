@@ -100,6 +100,9 @@ function renderApp(app) {
 
 	renderInstallers(app, node);
 	node.querySelector('.btnRecheck').addEventListener('click', () => refreshPatchPane(app, node));
+	const useEl = node.querySelector('.useUpdateCheck');
+	useEl.checked = !app.noUpdateCheck;
+	useEl.addEventListener('change', () => { app.noUpdateCheck = !useEl.checked; scheduleSaveState(); refreshPatchPane(app, node); });
 	node.querySelector('.btnUnpublishPatch').addEventListener('click', () => unpublishPatch(app, node));
 	refreshPatchPane(app, node);
 
@@ -240,6 +243,7 @@ async function refreshPatchPaneInner(app, node) {
 	const info = await invoke('patch_inspect', {projectFolder: app.projectFolder}).catch(() => null);
 	pane.hidden = !info || !info.available;
 	node.querySelector('.patch-publish').hidden = pane.hidden;
+	node.querySelector('.patch-use').hidden = pane.hidden;
 	if (pane.hidden) return;
 	const mb = (info.files.reduce((n, f) => n + f.size, 0) / 1024 / 1024).toFixed(1);
 	node.querySelector('.patchInfo').textContent = `v${info.version}・${info.files.length}ファイル（${mb} MB）`;
@@ -261,7 +265,8 @@ async function refreshPatchPaneInner(app, node) {
 	const hasR2 = !!(config && config.bucket && config.publicBaseUrl);
 	const existing = hasR2 ? existingPatchPrefix(info, config) : null;
 	let urlAction = null;
-	if (!info.mainSnExists) { mainsn.level = 'error'; mainsn.notes.push('doc/prj/script/main.sn が無い'); }
+	if (app.noUpdateCheck) { mainsn.level = 'ok'; mainsn.notes.push('[update_check] を使用しない（「SKYNovel自動更新パッチの利用」で選択）'); }
+	else if (!info.mainSnExists) { mainsn.level = 'error'; mainsn.notes.push('doc/prj/script/main.sn が無い'); }
 	else if (!hasR2) { mainsn.level = 'skip'; mainsn.notes.push(`現在: ${info.currentUrl || '（未設定）'}（R2設定が無く判定できない）`); }
 	else if (existing) { mainsn.notes.push(`現在: ${info.currentUrl}`); }
 	else {
@@ -384,6 +389,7 @@ async function unpublishPatch(app, node) {
 async function publishPatch(app, node) {
 	const status = node.querySelector('.patchStatus');
 	const btn = node.querySelector('.btnRecheck');
+	if (app.noUpdateCheck) { notify('「SKYNovel自動更新パッチの利用」のチェックが外れています。公開するなら先にチェックを入れてください'); return; }
 	if (!app.appSlug) { notify('先にプロジェクトフォルダを選んでスキャンしてください'); return; }
 	btn.disabled = true;
 	try {

@@ -38,7 +38,7 @@
       "appId": "needs_confirm_showcase",
       "name": "確認要サンプル",
       "summary": "setting.sn自体が読めず自動検出できないケースの確認用です。",
-      "iconPngBase64": "",
+      "iconPngBase64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB+UlEQVR4nNWW0UYnUBjE53F6iO9JkmQlSZKs/CVJspKVJFkrSZIkSZJkJUmSJEl6gnmN7XuCmeu5+HEu5nfOmKuDoQH/KzhcknQf9oKRkqT7foDRkqT7foCxkqT7foAfJUn3/QDjJUn3/QATJUn3/QCTJUn3wak+COwD4T443UGBLRDugzMdFNgC4T4420GBLRDug3MdFNgC4T74s4MCWyDcB+c7KLAFwn1w0EGBLRDu+4/QQknSfT/AYknSfT/AUknSfT/AcknSfT/ASknSfT/AaknSfT/Ar5Kk+36AtZKk++B6HwT2gXAf/N1BgS0Q7oMbHRTYAuE+uNlBgS0Q7oNbHRTYAuE+uN1BgS0Q7oM7HRTYAuE++KeDAlsg3Pcfob8lSff9ALslSff9AHslSff9APslSff9AAclSff9AIclSff9AEclSff9AMclSffBkz4I7APhPnjaQYEtEO6DZx0U2ALhPnjeQYEtEO6DFx0U2ALhPnjZQYEtEO6DVx0U2ALhPnjdQYEtEO77j9BNSdJ9P8C/kqT7foDbkqT7foC7kqT7foD7kqT7foCHkqT7foDHkqT7foCnkqT74HMfBPaBcB986aDAFgj3wdcOCmyBcB9866DAFgj3wfcOCmyBcB/86KDAFgj3wc8OCmyBcB/86qDAFgj3vwEq5PpowWveIAAAAABJRU5ErkJggg==",
       "latest": {
         "version": "1.0.0",
         "mac": {"arch": "universal", "kind": "dmg", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "size": 0, "url": "file:///dev/null"}
