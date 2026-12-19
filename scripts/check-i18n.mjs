@@ -1,5 +1,5 @@
 // 画面の辞書（app/ui/i18n/*.js）の整合を調べる。日本語（基準）に対して、全言語で
-// (1) キーの過不足がない、(2) {引数} の名前がそろっている、(3) 空の訳がない、(4) i18n.js の言語の一覧と一致する。
+// (1) キーの過不足がない、(2) {引数} の名前がそろっている、(3) 空の訳がない、(4) i18n.js の言語の一覧と一致する、(5) 全キーに使われる場面の説明（_context.json）がある。
 // 使い方: bun run test:i18n（終了コードが 0 以外なら不整合）
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,5 +28,9 @@ for (const [code, d] of Object.entries(dicts)) {
 	}
 	for (const k of Object.keys(d)) if (!(k in base)) fail(`${code}: 余分なキー ${k}`);
 }
+// (5) 全キーに「使われる場面」の説明がある（_context.json。対訳表と、訳す人の手がかりになる）
+const context = JSON.parse(readFileSync(join(dir, '_context.json'), 'utf8')).screen || {};
+for (const k of Object.keys(base)) if (!String(context[k] || '').trim()) fail(`_context.json に ${k} の説明がない`);
+for (const k of Object.keys(context)) if (!(k in base)) fail(`_context.json に余分なキー ${k}`);
 console.log(`${Object.keys(dicts).length} 言語、${Object.keys(base).length} キーを調べた。不整合 ${errors} 件`);
 process.exit(errors ? 1 : 0);

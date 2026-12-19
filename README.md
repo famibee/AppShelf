@@ -6,7 +6,7 @@ SKYNovel/BlueSNovel製ゲーム（同一サークルの複数作品）をまと�
 プレイヤーはマニュアルなしで使える想定。Lockstep（複数機器での同時動作テスト治具）とは
 別アプリ。使い方は `docs/player-manual.md`（プレイヤー向け。翻訳版は、ページ先頭のリンクから）と `docs/manual.md`（制作者向け）、未完了事項は `TODO.md`、開発時の留意事項は `CLAUDE.md` を参照。
 
-ランチャーの画面・メッセージ・プレイヤー向けマニュアルは、日本語・English・Español・简体中文・繁體中文・العربية・हिन्दी・한국어・Français・Português (Brasil) で表示できる。訳は、ネイティブによる確認を受けていない下書き。生成ツール自身の画面は日本語のみ。
+ランチャーの画面・メッセージ・プレイヤー向けマニュアルは、日本語・English・Español・简体中文・繁體中文・العربية・हिन्दी・한국어・Français・Português (Brasil) で表示できる。訳は、ネイティブによる確認を受けていない下書き。誤りに気づいたら、[対訳表](docs/translation-review/)（言語ごとの CSV）の形で修正案を、issue か Pull Request で教えてほしい。生成ツール自身の画面は日本語のみ。
 
 ## 開発中の機能
 
@@ -160,7 +160,7 @@ bun run dev:generator
 A launcher that manages games made with SKYNovel / BlueSNovel (several games from the same circle) in one place.
 Players are expected to be able to use it without reading a manual. It is a separate app from Lockstep (a jig for running the same game on several devices at once). For how to use it, see `docs/player-manual.md` (for players; translations are linked at the top of the page) and `docs/manual.md` (for creators, Japanese only). Unfinished items are in `TODO.md`, and notes for developers are in `CLAUDE.md`.
 
-The launcher's screens, messages and player manual are available in Japanese, English, Spanish, Simplified and Traditional Chinese, Arabic, Hindi, Korean, French and Brazilian Portuguese. The translations are drafts that have not been reviewed by native speakers. The launcher generator's own screens are in Japanese only.
+The launcher's screens, messages and player manual are available in Japanese, English, Spanish, Simplified and Traditional Chinese, Arabic, Hindi, Korean, French and Brazilian Portuguese. The translations are drafts that have not been reviewed by native speakers. If you notice a mistake, please send a correction by issue or pull request, using the [review sheets](docs/translation-review/) (one CSV per language). The launcher generator's own screens are in Japanese only.
 
 ## Features under development
 

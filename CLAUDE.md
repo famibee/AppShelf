@@ -49,6 +49,7 @@ Win 側セッションへ依頼する。mac で手元ビルドするときの Wi
   （画面は `bun run test:i18n` が、キーと `{引数}` の過不足を調べる。Rust 側は `cargo test` が調べる）。用語は `docs/i18n-glossary.md` にそろえる。
 - 文字をコードへ直接書かない（画面は `t('キー')`、Rust は `i18n::tr(Msg::…)`）。事実（HTTP ステータス・終了コード・ハッシュ・OS のエラー文）は訳さず、引数で差し込む。
 - 対応言語を足すときは、`i18n.js` の `I18N_LANGS`、`index.html` の script、`core/src/i18n.rs` の `Lang`、`docs/i18n-glossary.md`、`player-manual.<言語>.md`（全ページ先頭の言語リンクの行も）を合わせる。
+- 母語話者の確認用の対訳表は `docs/translation-review/<言語>.csv`。**辞書（画面・`core/src/i18n.rs`）を直したら `bun run review:csv` で作り直す**（手で直さない）。訳の誤りは issue / PR で受け付ける（有償の校正や外部サービスは使わない方針）。
 - 生成ツール（`gen/`）の画面は、日本語だけ（多言語化の対象外）。
 - `README.md` は、日本語（上）と English（下の `#english`）を 1 つのファイルに持つ。**どちらかを直したら、もう一方も直す**。
 

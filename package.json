@@ -13,7 +13,8 @@
     "icon:launcher": "cd app && tauri icon",
     "icon:generator": "cd gen && tauri icon",
     "test": "cargo test --workspace && bun scripts/check-i18n.mjs",
-    "test:i18n": "bun scripts/check-i18n.mjs"
+    "test:i18n": "bun scripts/check-i18n.mjs",
+    "review:csv": "bun scripts/export-review-csv.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"
