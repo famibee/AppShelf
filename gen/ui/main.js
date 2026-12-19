@@ -1003,6 +1003,7 @@ $('btnR2Save').addEventListener('click', async () => {
 async function problemsBeforePublish() {
 	const problems = [];
 	const manifest = JSON.parse(lastGenerateResult.manifestJson);
+	const checks = [];	// ファイル全体のハッシュ計算は重いので、全部をまとめて並列に行う
 	for (const a of apps) {
 		const name = a.displayName || a.appId || '（名称未設定）';
 		const ma = manifest.apps.find((x) => x.appId === a.appId);
@@ -1014,14 +1015,17 @@ async function problemsBeforePublish() {
 				continue;
 			}
 			if (cur.path && cur.url) {
-				const info = await invoke('file_info', {path: cur.path}).catch(() => null);
-				if (!info) problems.push(`${name} ${os}: インストーラーを読めません（${cur.path}）`);
-				else if (info.sha256 !== cur.sha256 || info.size !== cur.size) {
-					problems.push(`${name} ${os}: 選択後にインストーラーが作り直されています。「追加」で選び直して再アップロードし、生成し直してください`);
-				}
+				checks.push(invoke('file_info', {path: cur.path}).catch(() => null).then((info) => {
+					if (!info) return `${name} ${os}: インストーラーを読めません（${cur.path}）`;
+					if (info.sha256 !== cur.sha256 || info.size !== cur.size) {
+						return `${name} ${os}: 選択後にインストーラーが作り直されています。「追加」で選び直して再アップロードし、生成し直してください`;
+					}
+					return null;
+				}));
 			}
 		}
 	}
+	for (const msg of await Promise.all(checks)) if (msg) problems.push(msg);
 	return problems;
 }
 

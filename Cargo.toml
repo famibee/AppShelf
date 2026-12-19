@@ -13,3 +13,8 @@ lto = false
 opt-level = 3
 panic = "abort"
 strip = true
+
+# 開発ビルド（debug）でも、ハッシュ計算（インストーラー全体の SHA-256）は最適化する。
+# 最適化なしだと数百 MB のファイルで数分かかり、「マニフェストを公開」が止まったように見える
+[profile.dev.package.sha2]
+opt-level = 3

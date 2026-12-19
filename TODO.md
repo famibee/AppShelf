@@ -41,6 +41,9 @@
     GitHub Actions 上で作っており適合）、署名権限者の多要素認証、署名方針の公開（「Free code signing provided by SignPath.io, certificate by SignPath Foundation」の表記）。
     発行元は SignPath Foundation 名義になる。未確認: 申請の審査結果、Tauri/Rust の exe の扱い、署名の回数・容量の上限、生成物の配布（ランチャーの exe を署名後に同梱する流れ）。
     手順: (1) 申請 (2) 承認後、`release.yml` の `windows-stub` に署名の工程を足す (3) 署名済みスタブを mac 側・Win 側の生成ツールに同梱。Azure の署名サービスは有料のため、無料で済ます間は調べない。
+  - **署名なしの exe は、Avast CyberCapture にかかる**（2026-12-20、Win 実機）: 新規に導入した 1.0.0 の exe を、2 回目に起動したとき、ウィンドウの左上に「Avast CyberCapture」のタグが出て、
+    `Launcher.exe` のプロセスが 2 つになり、起動中に PC が固まって再起動になった（Avast が原因かは未確認。推測）。展開した zip の削除が「アクセス拒否」になる現象も、毎回起きる（Avast の検査中と推測）。
+    署名の動機の裏づけとして記録。署名後に同じ手順で再確認する。
   - **効果は未確認**: Avast が署名で止めなくなるかは、公式の方針が見つからなかった（フォーラムの報告のみ。署名済みでも「稀なファイル」で止まる例、証明書を Avast 側でクリーン指定すると止まらなくなる例）。
     署名後に実機（Avast 入りの Win）で確かめ、止まる場合は誤検知の申請フォームを併用する。
   - 別置きの設定（A）は実装済み（exe は共通・無加工、設定は `<exe名>.shelf-config.json`、zip で配布。下の「検証待ち」）。署名の工程を足したあと、
