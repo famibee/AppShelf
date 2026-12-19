@@ -50,7 +50,6 @@
 				<label>マニフェストURL <input type="text" id="manifestUrl" placeholder="https://…/manifest.json" /></label>
 				<label>マニュアルURL <input type="text" id="manualUrl" placeholder="https://…/manual.md" /></label>
 				<label title="ランチャー自身を自動更新したいときだけ入力。空なら自己更新しない">配布先（GitHub）<input type="text" id="launcherRepoUrl" placeholder="https://github.com/ユーザー名/リポジトリ名（空なら自己更新なし）" /></label>
-				<label title="配布先を指定したとき必須。更新するたびに上げる">ランチャーの版 <input type="text" id="launcherVersion" placeholder="1.0.0" /></label>
 				<p class="hint">配布先を入れると、ランチャーは起動時に、そのリポジトリの最新リリースにある署名付きの更新ファイルを調べ、新しければ自動で更新・再起動します。生成時に出力される <code>launcher-update.json</code>・<code>launcher-update.json.sig</code> を、dmg・exe と一緒にリリースへ添付してください。</p>
 				<p class="hint">生成したランチャー（dmg・exe）は、ダウンロードフォルダへ出力されます（GitHubで配布する前提で、R2には置きません）。</p>
 				<label title="正方形のPNG、512px以上推奨">アイコン（任意） <input type="text" id="launcherIconPath" readonly placeholder="未指定（既定の本棚アイコン）" />
@@ -94,6 +93,8 @@
 						<h2>ランチャーを生成</h2>
 						<p class="hint">作品の登録内容と設定から、mac・win の配布物と署名付きマニフェストを組み立てます（mac 向けの dmg は、mac の生成ツールでだけ作れます）。</p>
 						<ul class="checkList" id="generateChecks"></ul>
+						<label title="配布先（GitHub）を指定したとき必須。ランチャーを配り直すたびに上げる（GitHub のリリースの版と同じにする）">ランチャーの版 <input type="text" id="launcherVersion" placeholder="1.0.0" /></label>
+						<p class="hint">配布先（GitHub）を入れたときだけ使います。配り直すたびに、前より大きい版にしてください（同じ版や小さい版だと、配布済みのランチャーは更新しません）。設定は「ランチャーの生成設定」の「配布先（GitHub）」です。</p>
 						<button type="button" id="btnGenerate">ランチャーを生成</button>
 						<h3>生成結果</h3>
 						<pre id="generateLog"></pre>
