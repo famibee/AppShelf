@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      # Rust の依存のビルドを使い回す（毎回ゼロから作ると、mac で約 9 分かかっていた）
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-stub
       - run: bun scripts/build.mjs stubs
       - uses: actions/upload-artifact@v7
         with:
@@ -39,6 +43,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-generator
       - run: bun scripts/build.mjs generator
       - uses: actions/upload-artifact@v7
         with:
@@ -54,6 +61,9 @@ jobs:
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mac-generator
       - uses: actions/download-artifact@v8
         with:
           name: windows-stub
