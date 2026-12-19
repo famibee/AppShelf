@@ -143,7 +143,7 @@ function bindLegacy(app, node) {
 	winEl.value = app.legacyWinDirName || '';
 	winEl.addEventListener('input', () => { app.legacyWinDirName = winEl.value; scheduleSaveState(); });
 	node.querySelector('.btnAddLegacy').addEventListener('click', async () => {
-		const paths = await invoke('select_installer_files', {exts: ['air', 'dmg', 'exe']});
+		const paths = await invoke('select_installer_files', {exts: ['air']});
 		const status = node.querySelector('.legacyStatus');
 		const failed = [];
 		for (const path of paths || []) {

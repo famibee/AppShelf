@@ -98,23 +98,17 @@ struct AirLegacyResult {
 	file_name: Option<String>,
 }
 
-/// 旧版の配布物（.air / dmg / exe）から、`META-INF/AIR/hash` のチェックサムと、版・名前を取り出す。
-/// ファイルの読み取りと、7-Zip・hdiutil の呼び出しだけをする（ネットワークは使わない）
+/// 旧版（AIRNovel 製）の配布物 `.air` から、`META-INF/AIR/hash` のチェックサムと、版・名前を取り出す。
+/// ファイルの読み取りと、7-Zip の呼び出しだけをする（ネットワークは使わない）
 #[tauri::command]
 async fn extract_air_legacy(path: String) -> Result<AirLegacyResult, String> {
 	tauri::async_runtime::spawn_blocking(move || {
 		let p = Path::new(&path);
-		let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-		let (hash, xml) = match ext.as_str() {
-			"dmg" => (extract::extract_air_hash_from_dmg(p), extract::extract_air_xml_from_dmg(p)),
-			"air" | "exe" => (
-				extract::extract_air_from_zip(p, extract::Target::AirHash),
-				extract::extract_air_from_zip(p, extract::Target::AirXml),
-			),
-			_ => return Err("対応している拡張子は .air・.dmg・.exe です".to_string()),
-		};
-		let hash = hash.map_err(|e| e.to_string())?;
-		let xml = xml.ok().map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string());
+		if !p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("air")) {
+			return Err("対応している拡張子は .air です".to_string());
+		}
+		let hash = extract::extract_air_from_zip(p, extract::Target::AirHash).map_err(|e| e.to_string())?;
+		let xml = extract::extract_air_from_zip(p, extract::Target::AirXml).ok().map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string());
 		Ok(AirLegacyResult {
 			checksum_hex: shelf_core::checksum::checksum_hex(&hash),
 			version: xml.as_deref().and_then(shelf_core::air::parse_version),
