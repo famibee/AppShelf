@@ -40,7 +40,7 @@ pub fn decide_status_for_os(
 ) -> CardStatus {
 	let status = decide_status(local, manifest_app, artifact.map(|a| a.arch.as_str()));
 	match (&status, artifact) {
-		(CardStatus::UpdateAvailable | CardStatus::ArchMigration | CardStatus::LegacyOwned, None) => CardStatus::NoUpdateForOs,
+		(CardStatus::UpdateAvailable | CardStatus::ArchMigration, None) => CardStatus::NoUpdateForOs,
 		_ => status,
 	}
 }
@@ -58,6 +58,12 @@ pub fn decide_status(
 		return CardStatus::NeedsConfirmation;
 	}
 
+	// 旧版を確認できたことは、マニフェストが取れなくても（オフライン等）伝える。
+	// 新版を入手できるか（配布物があるか）は、画面側が配布物の有無で決める
+	if matches!(local, LocalState::LegacyOwned { .. }) {
+		return CardStatus::LegacyOwned;
+	}
+
 	let Some(app) = manifest_app else {
 		let locally_installed = matches!(local, LocalState::Installed { .. } | LocalState::NotGenuine { .. });
 		return CardStatus::ManifestError { locally_installed };
@@ -65,7 +71,7 @@ pub fn decide_status(
 
 	match local {
 		LocalState::NotInstalled => CardStatus::NotInstalled { event_only: app.event_only },
-		LocalState::LegacyOwned { .. } => CardStatus::LegacyOwned,
+		LocalState::LegacyOwned { .. } => unreachable!("上で処理済み"),
 		LocalState::NeedsConfirmation { .. } => unreachable!("上で処理済み"),
 		// 体験版等と確認された場合は版・archの突き合わせをしない（起動・購入案内のみ）
 		LocalState::NotGenuine { .. } => CardStatus::NotGenuine,
@@ -228,13 +234,13 @@ mod tests {
 	}
 
 	#[test]
-	fn legacy_owned_offers_new_version_only_when_this_os_has_an_artifact() {
-		let app = app_with_version("2.0.0");
+	fn legacy_owned_is_reported_even_without_manifest_or_artifact() {
 		let local = LocalState::LegacyOwned { version: Some("1.06".to_string()) };
+		let app = app_with_version("2.0.0");
 		let artifact = OsArtifact { arch: "universal".into(), kind: "dmg".into(), sha256: String::new(), size: 0, url: String::new(), grant_url: None };
 		assert_eq!(decide_status_for_os(&local, Some(&app), Some(&artifact)), CardStatus::LegacyOwned);
-		assert_eq!(decide_status_for_os(&local, Some(&app), None), CardStatus::NoUpdateForOs);
-		// マニフェストが取れないときは、新版の入手を案内できない
-		assert_eq!(decide_status(&local, None, None), CardStatus::ManifestError { locally_installed: false });
+		// このOS向けの配布物が無い・マニフェストが取れない場合も、旧版の確認は伝える（入手ボタンは画面側が出さない）
+		assert_eq!(decide_status_for_os(&local, Some(&app), None), CardStatus::LegacyOwned);
+		assert_eq!(decide_status_for_os(&local, None, None), CardStatus::LegacyOwned);
 	}
 }

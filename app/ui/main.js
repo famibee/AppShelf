@@ -214,8 +214,11 @@ function renderVersion(versionEl, card) {
 	}
 	else if (card.status === 'legacyOwned') {
 		// 旧版は別のアプリとして残る（上書きしない）。新版を入手できることを、版つきで見せる
-		if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion} → 新版 `);
-		if (latest) versionEl.append(el('span', latest, 'versionNew'));
+		if (latest && card.hasArtifact) {
+			if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion} → 新版 `);
+			versionEl.append(el('span', latest, 'versionNew'));
+		}
+		else if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion}`);
 	}
 	else if (LOCAL_INSTALL_STATES.has(card.status) && local) {
 		versionEl.textContent = `v${local}`;
@@ -292,8 +295,11 @@ function applyCard(node, card) {
 	if (!updating) cancelBtn.disabled = false;
 
 	const badge = node.querySelector('.statusBadge');
+	// 旧版を確認できても、新版の配布情報が取れない・このOS向けが無いときは、その旨を添える
+	const legacyNote = card.status === 'legacyOwned' && !card.hasArtifact
+		? (card.latestVersion ? '（このOS向けの新版なし）' : card.unlisted ? '（新版の配布情報なし）' : '（新版の情報を取得できません）') : '';
 	badge.textContent = updating ? '更新中…' : card.unlisted && card.status.startsWith('manifestError')
-		? '配布情報がありません' : STATUS_LABEL[card.status] ?? '';
+		? '配布情報がありません' : (STATUS_LABEL[card.status] ?? '') + legacyNote;
 	badge.className = `statusBadge ${BADGE_CLASS[card.status] ?? ''}`;
 
 	const actions = node.querySelector('.cardActions');
@@ -308,6 +314,9 @@ function applyCard(node, card) {
 	}
 	if (card.status === 'legacyOwned') {
 		if (card.hasArtifact) actions.appendChild(makeButton('新版を入手', () => updateCard(card.appId), 'btnPrimary'));
+		else if (!card.latestVersion && !card.unlisted) {
+			actions.appendChild(makeButton('再試行', () => invoke('refresh').catch((e) => notify(`再試行に失敗：${e}`))));
+		}
 	}
 	if (card.status === 'needsConfirmation') {
 		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target), 'btnPrimary'));

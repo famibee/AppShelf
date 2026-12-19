@@ -1367,6 +1367,7 @@ function appStatus(app) {
 	if (app.mac.version && app.win.version && app.mac.version !== app.win.version) {
 		add('warn', `macの版（${app.mac.version}）とwinの版（${app.win.version}）が違う`);
 	}
+	if ((app.legacyFiles || []).length && !(app.legacyAppName || '').trim()) add('warn', '旧版を追加しているが、旧版のインストール先名が未入力（旧版の確認は、生成するランチャーに入らない）');
 	if (app.installers.length === 0 && !app.checksumSetting && !app.checksumInstaller) add('warn', 'インストーラーが未登録（購入者チェックが「確認が必要」になる）');
 	// setting.snを抽出できず、インストーラー本体のチェックサムで代替した版（kind: 'fallback'）は、設計どおりの動作なので警告しない
 	for (const text of fileChecks.get(app.id) || []) add('warn', text);

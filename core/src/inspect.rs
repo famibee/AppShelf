@@ -40,8 +40,17 @@ pub fn inspect_local(
 	win_dirs: &[PathBuf],
 ) -> LocalState {
 	let local = inspect_current(entry, platform, mac_apps_dir, win_dirs);
-	// 新版が見つからないときだけ、旧版を見る（新版が入っていれば、旧版は関係ない）
-	if local == LocalState::NotInstalled
+	// 新版が入っていなければ、旧版を見る（入っていれば、旧版は関係ない）。
+	// 旧版が新版と同じ名前（同じ場所）に入っている場合、新版の検査は旧版を読んで
+	// 「製品版を確認できません」等になるので、その場合も旧版の検査へ進む
+	let same_place = entry.legacy.as_ref()
+		.is_some_and(|l| l.install_dir_name(platform) == entry.install_dir_name(platform));
+	let try_legacy = match local {
+		LocalState::NotInstalled => true,
+		LocalState::NotGenuine { .. } | LocalState::NeedsConfirmation { .. } => same_place,
+		_ => false,
+	};
+	if try_legacy
 		&& let Some(legacy) = &entry.legacy
 		&& let Some(state) = inspect_legacy(legacy, platform, mac_apps_dir, win_dirs) {
 		return state;
@@ -159,6 +168,22 @@ mod tests {
 		// 旧版の登録が無ければ、旧版は見ない
 		let none = inspect_local(&app_entry("NewGame", vec!["x"], vec![]), detect::Platform::Mac, &dir, &[]);
 		assert_eq!(none, LocalState::NotInstalled);
+		fs::remove_dir_all(&dir).unwrap();
+	}
+
+	#[test]
+	fn legacy_at_the_same_name_as_the_new_app_is_still_recognized() {
+		let dir = std::env::temp_dir().join(format!("shelf_inspect_test_legacy_same_{}", std::process::id()));
+		setup_legacy_air(&dir, "Title", b"\x09", "<application><versionNumber>1.06</versionNumber></application>");
+		let mut e = entry_with_legacy("Title", "Title", vec![checksum::checksum_hex(b"\x09")]);
+		e.checksum_installer = vec!["fallback".into()];	// 新版の検査は、setting.sn が読めず「確認が必要」になる
+
+		assert!(matches!(inspect_current(&e, detect::Platform::Mac, &dir, &[]), LocalState::NeedsConfirmation { .. }));
+		assert_eq!(inspect_local(&e, detect::Platform::Mac, &dir, &[]), LocalState::LegacyOwned { version: Some("1.06".into()) });
+		// 別の名前の旧版は、新版の検査結果が「確認が必要」のときは見ない（従来どおり）
+		let mut other = e.clone();
+		other.legacy.as_mut().unwrap().app_name = "OtherName".into();
+		assert!(matches!(inspect_local(&other, detect::Platform::Mac, &dir, &[]), LocalState::NeedsConfirmation { .. }));
 		fs::remove_dir_all(&dir).unwrap();
 	}
 

@@ -46,13 +46,17 @@ impl Target {
 	}
 }
 
-/// `.../META-INF/AIR/<name>` という並びのファイルを再帰的に探す
+/// `.../META-INF/AIR/<name>` という並びのファイルを再帰的に探す。
+/// シンボリックリンクはたどらない（dmg にある `/Applications` へのリンクから、この PC に入っている
+/// 別の AIR アプリの hash を拾わないため）
 fn find_air_file(dir: &Path, name: &str) -> Option<PathBuf> {
 	for entry in std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()) {
+		let file_type = entry.file_type().ok()?;
 		let path = entry.path();
-		if path.is_dir() {
+		if file_type.is_dir() {
 			if let Some(found) = find_air_file(&path, name) { return Some(found); }
-		} else if path.file_name().and_then(|n| n.to_str()) == Some(name)
+		} else if file_type.is_file()
+			&& path.file_name().and_then(|n| n.to_str()) == Some(name)
 			&& path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("AIR")
 			&& path.parent().and_then(|p| p.parent()).and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("META-INF") {
 			return Some(path);
@@ -312,6 +316,24 @@ mod tests {
 		// 展開失敗になる。どちらにせよ Ok にはならないことだけを確認する
 		let result = extract_app_asar_from_nsis_exe(Path::new("/no/such/installer.exe"));
 		assert!(result.is_err());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn find_air_file_does_not_follow_symlinks() {
+		let dir = std::env::temp_dir().join(format!("shelf_gen_test_airlink_{}", std::process::id()));
+		let other = dir.join("other/META-INF/AIR");
+		std::fs::create_dir_all(&other).unwrap();
+		std::fs::write(other.join("hash"), b"other-app").unwrap();
+		let mount = dir.join("mount");
+		std::fs::create_dir_all(mount.join("New.app/Contents/Resources/META-INF/AIR")).unwrap();
+		std::os::unix::fs::symlink(dir.join("other"), mount.join("Applications")).unwrap();	// dmg の /Applications 相当
+		// 本体の hash が無いときは、リンク先から拾わず None
+		assert_eq!(find_air_file(&mount, "hash"), None);
+		std::fs::write(mount.join("New.app/Contents/Resources/META-INF/AIR/hash"), b"mine").unwrap();
+		let found = find_air_file(&mount, "hash").unwrap();
+		assert_eq!(std::fs::read(found).unwrap(), b"mine");
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 
 	/// Windows で使う 7-Zip の経路を、mac 上で作った dmg で確かめる（要7-Zip）
