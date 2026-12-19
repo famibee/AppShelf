@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/famibee/AppShelf/compare/0.4.1...0.4.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** キャッシュの効果を測るため、ワークフローの説明を直す（動作は変えない） ([aa2950e](https://github.com/famibee/AppShelf/commit/aa2950e88c5678558f6ad7425dc709539d4fbb86))
+
 ## [0.4.1](https://github.com/famibee/AppShelf/compare/0.4.0...0.4.1) (2026-12-19)
 
 
