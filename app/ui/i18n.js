@@ -50,7 +50,7 @@ const i18n = (() => {
 	function t(key, params) {
 		let s = (dicts[lang] && dicts[lang][key]) ?? (dicts.en && dicts.en[key]) ?? (dicts.ja && dicts.ja[key]) ?? key;
 		// 1 回の走査で置き換える（値に `{名前}` があっても、あとで書き換えられないように）
-		if (params) s = s.replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(params, k) ? String(params[k]) : m));
+		if (params) s = s.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(params, k) ? String(params[k]) : m));
 		return s;
 	}
 

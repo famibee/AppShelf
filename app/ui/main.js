@@ -205,6 +205,8 @@ function showProgress({ appId, received, total }) {
 		node.querySelector('.btnCancel').hidden = percent >= 100;
 	}
 	node.querySelector('.progressText').textContent = text;
+	// 取得が始まったので、順番待ちの印は外す（残すと、あとの applyCard が「準備中」に戻してしまう）
+	node.querySelector('.cardProgress').dataset.queued = '';
 }
 
 // 版の表記。更新があれば「手元の版 → 最新の版」にする
