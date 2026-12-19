@@ -227,6 +227,8 @@ fn run_7z_extract(seven_z: &Path, archive: &Path, out_dir: &Path) -> Result<(), 
 		.arg("x").arg(archive)
 		.arg(format!("-o{}", out_dir.display()))
 		.arg("-y")
+		// Windows の 7z は、エラー文を OS の文字コード（日本語なら Shift_JIS）で出す。UTF-8 として読むので、指定する
+		.arg("-sccUTF-8")
 		.output()?;
 	if output.status.success() {
 		Ok(())

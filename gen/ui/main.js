@@ -909,6 +909,9 @@ $('btnGenerate').addEventListener('click', async () => {
 		lastGenerateResult.fingerprint = fpAtStart;
 		lastGenerateResult.stale = false;
 		genDirty = true;
+		// 新しく生成したマニフェストは、まだ公開していない。前回の公開の結果が残っていると、公開済みに見える
+		$('publishStatus').textContent = '';
+		renderVerifyList([]);
 		// 出力したファイルを、配る順に番号つきで並べる（どれをどこへ置くかが、ひと目で分かるように）
 		const base = (p) => p.split(/[\\/]/).pop();
 		const dir = (p) => p.slice(0, p.length - base(p).length).replace(/[\\/]$/, '');
