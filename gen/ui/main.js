@@ -909,13 +909,29 @@ $('btnGenerate').addEventListener('click', async () => {
 		lastGenerateResult.fingerprint = fpAtStart;
 		lastGenerateResult.stale = false;
 		genDirty = true;
-		const lines = [
-			result.macDmgPath ? `✅ mac: ${result.macDmgPath}` : `⚠ mac: ${result.macSkippedReason}`,
-			result.winZipPath ? `✅ win: ${result.winZipPath}（exe と設定ファイルの zip。プレイヤーへ配るのはこれ）` : `⚠ win: ${result.winSkippedReason}`,
-			result.winZipPath && genSettings.launcherIconPath ? 'ℹ アイコン画像を指定したので、exe のアイコンを書き換えています（exe の署名があれば無効になります）' : null,
-			result.updateFilePath ? `✅ 自己更新用: ${result.updateFilePath}（と .sig）。dmg・exe・設定ファイル（${result.winConfigPath ? result.winConfigPath.split(/[\\/]/).pop() : '-'}）と一緒に GitHub のリリース（版 ${genSettings.launcherVersion}）へ添付してください` : 'ℹ 配布先（GitHub）が未指定なので、ランチャーは自己更新しません',
-			'マニフェストの組み立てが完了しました。左の「3. マニフェストを公開」へ進んでください。',
-		];
+		// 出力したファイルを、配る順に番号つきで並べる（どれをどこへ置くかが、ひと目で分かるように）
+		const base = (p) => p.split(/[\\/]/).pop();
+		const dir = (p) => p.slice(0, p.length - base(p).length).replace(/[\\/]$/, '');
+		const outDir = [result.macDmgPath, result.winZipPath, result.updateFilePath].filter(Boolean).map(dir)[0];
+		const files = [];
+		if (result.macDmgPath) files.push([base(result.macDmgPath), 'mac のランチャー']);
+		if (result.winExePath) files.push([base(result.winExePath), 'Windows のランチャー本体' + (genSettings.launcherIconPath ? '（アイコンを指定したので、exe のアイコンを書き換えています）' : '')]);
+		if (result.winConfigPath) files.push([base(result.winConfigPath), 'Windows の設定ファイル（exe と同じフォルダに置く）']);
+		if (result.winZipPath) files.push([base(result.winZipPath), 'exe と設定ファイルをまとめた zip（Windows に新しく入れる人へ配る）']);
+		if (result.updateFilePath) {
+			files.push([base(result.updateFilePath), '自己更新の案内（版 ' + genSettings.launcherVersion + '）']);
+			files.push([base(result.updateFilePath) + '.sig', '上の署名']);
+		}
+		const lines = [];
+		if (files.length) {
+			lines.push(`✅ 生成しました。出力先: ${outDir}`, '');
+			lines.push(result.updateFilePath ? `■ GitHub のリリース（版 ${genSettings.launcherVersion}）に、次の ${files.length} ファイルを添付してください` : '■ 配布するファイル（配布先が未指定なので、ランチャーは自己更新しません）');
+			files.forEach(([name, note], i) => lines.push(`  ${i + 1}. ${name} … ${note}`));
+			lines.push('');
+		}
+		if (!result.macDmgPath) lines.push(`⚠ mac: ${result.macSkippedReason}`);
+		if (!result.winZipPath) lines.push(`⚠ win: ${result.winSkippedReason}`);
+		lines.push('マニフェストの組み立てが完了しました。左の「3. マニフェストを公開」へ進んでください。');
 		for (const a of apps) {
 			const has = [a.mac.url && 'mac', a.win.url && 'win'].filter(Boolean);
 			const name = a.displayName || a.appId;
