@@ -82,7 +82,7 @@ pub enum Msg {
 	// 診断（まれにしか出ない。日本語・英語だけで、ほかの言語は英語で表示する）
 	HashComputeFailed, UnsupportedPlatform, HdiutilAttachFailed, MountLineNotFound, DeviceNodeNotFound, MountPointNotFound,
 	AppNotInDmg, DittoFailed, ProcessHandleFailed, ExitCodeFailed, PublicKeyB64, PublicKeyLen, PublicKeyFormat,
-	SigB64, SigLen, SigMismatch, ConfigNotEmbedded, ConfigReadFailed, ConfigPathUnknown, NotInAppBundle,
+	SigB64, SigLen, SigMismatch, UpdateNoConfig, ConfigReadFailed, ConfigPathUnknown, NotInAppBundle,
 	RelaunchFailed, NotGithubRepo, LauncherRepoNotGithub,
 }
 
@@ -226,7 +226,7 @@ fn table(m: Msg) -> [&'static str; 10] {
 		SigB64 => ["署名のbase64デコードに失敗: {0}", "Failed to base64-decode the signature: {0}", "", "", "", "", "", "", "", ""],
 		SigLen => ["署名は64バイトである必要がある", "The signature must be 64 bytes", "", "", "", "", "", "", "", ""],
 		SigMismatch => ["署名が一致しない: {0}", "The signature does not match: {0}", "", "", "", "", "", "", "", ""],
-		ConfigNotEmbedded => ["設定が埋め込まれていない", "The settings are not embedded", "", "", "", "", "", "", "", ""],
+		UpdateNoConfig => ["更新に設定ファイルが含まれていない", "The update does not include a settings file", "", "", "", "", "", "", "", ""],
 		ConfigReadFailed => ["設定を読めない: {0}", "Cannot read the settings: {0}", "", "", "", "", "", "", "", ""],
 		ConfigPathUnknown => ["設定ファイルの場所を決められない", "Cannot determine the settings file location", "", "", "", "", "", "", "", ""],
 		NotInAppBundle => [".app の中から動いていない", "Not running from inside a .app", "", "", "", "", "", "", "", ""],
@@ -323,7 +323,7 @@ mod tests {
 			Msg::UnknownAppId, Msg::NotInstalled, Msg::NoManifest, Msg::NoAppInManifest, Msg::NoOsDist, Msg::PickInstallerTitle, Msg::InstallerFilter,
 			Msg::HashComputeFailed, Msg::UnsupportedPlatform, Msg::HdiutilAttachFailed, Msg::MountLineNotFound, Msg::DeviceNodeNotFound,
 			Msg::MountPointNotFound, Msg::AppNotInDmg, Msg::DittoFailed, Msg::ProcessHandleFailed, Msg::ExitCodeFailed, Msg::PublicKeyB64,
-			Msg::PublicKeyLen, Msg::PublicKeyFormat, Msg::SigB64, Msg::SigLen, Msg::SigMismatch, Msg::ConfigNotEmbedded, Msg::ConfigReadFailed,
+			Msg::PublicKeyLen, Msg::PublicKeyFormat, Msg::SigB64, Msg::SigLen, Msg::SigMismatch, Msg::UpdateNoConfig, Msg::ConfigReadFailed,
 			Msg::ConfigPathUnknown, Msg::NotInAppBundle, Msg::RelaunchFailed, Msg::NotGithubRepo, Msg::LauncherRepoNotGithub,
 		];
 		let placeholders = |s: &str| -> Vec<usize> { (0..4).filter(|i| s.contains(&format!("{{{i}}}"))).collect() };

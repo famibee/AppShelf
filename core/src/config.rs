@@ -3,18 +3,17 @@
 // マニフェストの取得先とその検証に使う公開鍵）。版・ダウンロードURLなど毎リリース
 // 変わるものは遠隔マニフェスト側（manifest.rs）に置く。
 //
-// 持たせ方はOSで非対称（legacy-app-patch.md系の末尾連結方式はWindows限定にした）：
+// 持たせ方はOSで非対称：
 // - mac: `.app/Contents/Resources/shelf-config.json`（末尾連結は署名の封印を壊す。
 //   2026-11-16 実機検証：Resources配下への追加だけでも
 //   `codesign --verify --deep --strict` が失敗する。生成ツールが config 埋め込み後に
 //   `codesign -s - --force --deep` で再署名することが前提）
 // - win: exe の隣の `<exe名（拡張子なし）>.shelf-config.json`（署名済みの共通 exe を書き換えないため。
 //   2026-12-19 から。exe を改名したら、このファイルも同じ名前に改名する）。
-//   なければ、旧形式（自分自身の末尾に footer.rs の形式で連結したもの）を読む
+//   exe の末尾に設定を連結する旧形式は、配布済みのものが試験用だけと分かったので、2026-12-20 に読み取りを削除した
 // - どちらにも無ければ環境変数 `SHELF_CONFIG=<path>`（開発用。生成ツールの出力物を作らずに
 //   `tauri dev` で動かすためのもの。リリースビルドでも明示的に付けた場合は使える）
 
-use crate::footer;
 use crate::i18n::{tr, Msg};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -156,11 +155,6 @@ pub fn load(exe_path: &Path) -> Result<EmbeddedConfig, ConfigError> {
 				let json = std::fs::read_to_string(&path).map_err(ConfigError::Io)?;
 				return parse(&json);
 			}
-		// 旧形式（末尾連結）
-		let bytes = std::fs::read(exe_path).map_err(ConfigError::Io)?;
-		if let Some(json) = footer::extract_trailing_json(&bytes) {
-			return parse(&json);
-		}
 	}
 
 	Err(ConfigError::NotFound)

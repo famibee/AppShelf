@@ -117,7 +117,7 @@ Si vous avez renommé l'exe, donnez le même nom au fichier de paramètres.","",
 "メッセージ","SigB64","署名の文字列（base64）を解読できなかった。{0} は原因の文","署名のbase64デコードに失敗: {0}","Failed to base64-decode the signature: {0}","（訳なし。英語を表示）","",""
 "メッセージ","SigLen","署名は 64 バイトのはずなのに、長さが違う","署名は64バイトである必要がある","The signature must be 64 bytes","（訳なし。英語を表示）","",""
 "メッセージ","SigMismatch","署名が、内容と合わない（改ざんや鍵の不一致）。{0} は原因の文","署名が一致しない: {0}","The signature does not match: {0}","（訳なし。英語を表示）","",""
-"メッセージ","ConfigNotEmbedded","ランチャーの exe に設定が書き込まれていない（古い形式の判定）","設定が埋め込まれていない","The settings are not embedded","（訳なし。英語を表示）","",""
+"メッセージ","UpdateNoConfig","ランチャー自身の更新に、設定ファイルが含まれていない（Windows では、設定ファイルが無いと新しい exe が起動できないため、更新しない）","更新に設定ファイルが含まれていない","The update does not include a settings file","（訳なし。英語を表示）","",""
 "メッセージ","ConfigReadFailed","設定を読めなかった。{0} は原因の文","設定を読めない: {0}","Cannot read the settings: {0}","（訳なし。英語を表示）","",""
 "メッセージ","ConfigPathUnknown","設定ファイルの置き場所を決められない","設定ファイルの場所を決められない","Cannot determine the settings file location","（訳なし。英語を表示）","",""
 "メッセージ","NotInAppBundle","mac で、ランチャーが .app（アプリの入れ物）の中から動いていない。自己更新できない",".app の中から動いていない","Not running from inside a .app","（訳なし。英語を表示）","",""

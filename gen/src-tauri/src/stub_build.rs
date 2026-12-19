@@ -386,13 +386,12 @@ mod tests {
 	}
 
 	/// Win実機確認用のサンプルを作る（アイコン差し替え＋実設定。設定は隣の別ファイル）。
-	/// `SHELF_TEST_OUT=<出力exe> SHELF_TEST_CONFIG_EXE=<生成済みの旧形式ランチャーexe> cargo test -p shelf_gen -- --ignored make_win_icon_sample`
+	/// `SHELF_TEST_OUT=<出力exe> SHELF_TEST_CONFIG_JSON=<設定ファイル（.shelf-config.json）> cargo test -p shelf_gen -- --ignored make_win_icon_sample`
 	#[test]
 	#[ignore]
 	fn make_win_icon_sample() {
 		let out = std::env::var("SHELF_TEST_OUT").expect("SHELF_TEST_OUT");
-		let cfg_exe = std::env::var("SHELF_TEST_CONFIG_EXE").expect("SHELF_TEST_CONFIG_EXE");
-		let json = shelf_core::footer::extract_trailing_json(&std::fs::read(cfg_exe).unwrap()).expect("設定が埋め込まれていない");
+		let json = std::fs::read_to_string(std::env::var("SHELF_TEST_CONFIG_JSON").expect("SHELF_TEST_CONFIG_JSON")).expect("設定ファイルを読めない");
 		let stub = find_win_stub(&dev_stubs()).expect("Win stubが無い");
 		write_win_package(&stub, &json, Path::new(&out), Some(&icon_fixture())).expect("生成に失敗");
 	}

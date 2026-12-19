@@ -51,7 +51,7 @@ pub struct UpdateInfo {
 	pub mac: Option<UpdateAsset>,
 	#[serde(default)]
 	pub win: Option<UpdateAsset>,
-	/// Win の別置きの設定ファイル。無ければ、旧形式（exe の末尾に設定が埋め込まれている）の更新
+	/// Win の別置きの設定ファイル。Windows の更新には必須（無ければ更新しない）
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub win_config: Option<UpdateAsset>,
 }
@@ -158,8 +158,10 @@ pub fn decide(info: &UpdateInfo, current: &str, platform: detect::Platform, owne
 	// ファイル名に `/` が入る等で別の場所を指せないようにする
 	let bad_name = |name: &str| name.is_empty() || name.contains(['/', '\\']);
 	if bad_name(&asset.asset) { return None; }
-	let config = match (platform, info.win_config.as_ref()) {
-		(detect::Platform::Windows, Some(c)) => {
+	let config = match platform {
+		detect::Platform::Windows => {
+			// 設定ファイルが無い更新を受けると、新しい exe が設定を読めず、起動できなくなる。更新しない
+			let c = info.win_config.as_ref()?;
 			if bad_name(&c.asset) { return None; }
 			Some(PendingFile { url: release_file_url(owner, repo, &c.asset), sha256: c.sha256.clone() })
 		}
@@ -218,7 +220,7 @@ pub fn swap_file(current: &Path, new_file: &Path) -> io::Result<()> {
 }
 
 /// Win の設定ファイル（別置き）を、`current`（`<exe名>.shelf-config.json`）へ差し替える。
-/// まだ無ければ（旧形式からの移行）、置くだけ。戻り値は、元に戻すための退避先（旧設定があったときだけ）
+/// まだ無ければ置くだけ。戻り値は、元に戻すための退避先（旧設定があったときだけ）
 pub fn swap_config(current: &Path, new_file: &Path) -> io::Result<Option<PathBuf>> {
 	if current.exists() {
 		swap_file(current, new_file)?;
@@ -228,15 +230,6 @@ pub fn swap_config(current: &Path, new_file: &Path) -> io::Result<Option<PathBuf
 		std::fs::copy(new_file, current)?;
 		Ok(None)
 	}
-}
-
-/// 取得物（Win の exe）に埋め込まれた設定の版を読む
-#[cfg(target_os = "windows")]
-fn embedded_version_in_exe(path: &Path) -> Result<String, UpdateError> {
-	let bytes = std::fs::read(path).map_err(|e| UpdateError::Mismatch(e.to_string()))?;
-	let json = crate::footer::extract_trailing_json(&bytes)
-		.ok_or_else(|| UpdateError::Mismatch(tr(Msg::ConfigNotEmbedded, &[])))?;
-	config::parse(&json).map(|c| c.launcher_version).map_err(|e| UpdateError::Mismatch(e.to_string()))
 }
 
 fn check_embedded_version(actual: &str, expected: &str) -> Result<(), UpdateError> {
@@ -280,12 +273,10 @@ fn verify_and_install(pending: &PendingUpdate, downloaded: &Path, config_file: O
 }
 
 #[cfg(target_os = "windows")]
-fn install(pending: &PendingUpdate, downloaded: &Path, config_file: Option<&Path>, exe_path: &Path) -> Result<(), UpdateError> {
+fn install(_pending: &PendingUpdate, downloaded: &Path, config_file: Option<&Path>, exe_path: &Path) -> Result<(), UpdateError> {
 	let write_err = |e: io::Error| UpdateError::Install(tr(Msg::WriteMaybeDenied, &[&e]));
 	let Some(config_file) = config_file else {
-		// 旧形式: 取得した exe の末尾に、設定が埋め込まれている
-		check_embedded_version(&embedded_version_in_exe(downloaded)?, &pending.version)?;
-		return swap_file(exe_path, downloaded).map_err(write_err);
+		return Err(UpdateError::Install(tr(Msg::UpdateNoConfig, &[])));
 	};
 	let sidecar = config::win_sidecar_config_path(exe_path).ok_or_else(|| UpdateError::Install(tr(Msg::ConfigPathUnknown, &[])))?;
 	let backup = swap_config(&sidecar, config_file).map_err(write_err)?;
@@ -370,7 +361,8 @@ mod tests {
 
 	fn info() -> UpdateInfo {
 		parse_update(br#"{"schema":1,"version":"1.2.0",
-			"mac":{"asset":"L.dmg","sha256":"aa","size":1},"win":{"asset":"L.exe","sha256":"bb","size":2}}"#).unwrap()
+			"mac":{"asset":"L.dmg","sha256":"aa","size":1},"win":{"asset":"L.exe","sha256":"bb","size":2},
+			"winConfig":{"asset":"L.shelf-config.json","sha256":"cc","size":3}}"#).unwrap()
 	}
 
 	#[test]
@@ -412,13 +404,20 @@ mod tests {
 	#[test]
 	fn decide_adds_the_win_config_only_for_windows() {
 		let mut i = info();
-		i.win_config = Some(UpdateAsset { asset: "L.shelf-config.json".to_string(), sha256: "cc".to_string(), size: 3 });
 		let w = decide(&i, "1.1.9", Platform::Windows, "o", "r").unwrap();
 		assert_eq!(w.config, Some(PendingFile { url: "https://github.com/o/r/releases/latest/download/L.shelf-config.json".to_string(), sha256: "cc".to_string() }));
 		assert_eq!(decide(&i, "1.1.9", Platform::Mac, "o", "r").unwrap().config, None);
-		assert_eq!(decide(&info(), "1.1.9", Platform::Windows, "o", "r").unwrap().config, None);	// 旧形式
 		i.win_config.as_mut().unwrap().asset = "../c.json".to_string();
 		assert_eq!(decide(&i, "1.1.9", Platform::Windows, "o", "r"), None);
+	}
+
+	#[test]
+	fn decide_refuses_a_windows_update_without_a_config_file() {
+		// 設定ファイルが無い更新を受けると、新しい exe が設定を読めず、起動できなくなる
+		let mut i = info();
+		i.win_config = None;
+		assert_eq!(decide(&i, "1.1.9", Platform::Windows, "o", "r"), None);
+		assert!(decide(&i, "1.1.9", Platform::Mac, "o", "r").is_some());
 	}
 
 	#[test]
