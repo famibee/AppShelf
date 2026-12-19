@@ -1,6 +1,7 @@
 // 検出済みインストールを起動する。成功後にランチャーを終了するかどうかは呼び出し側
 // （app/src-tauri側のコマンド）が決める（core側はプロセス起動のみに責務を絞る）。
 
+use crate::i18n::{tr, Msg};
 use crate::detect::{self, Platform};
 use std::io;
 use std::path::Path;
@@ -23,10 +24,10 @@ pub fn launch_installed_app(install_path: &Path, platform: Platform, app_name: &
 		}
 		Platform::Windows => {
 			let exe = detect::installed_binary_path(install_path, platform, app_name)
-				.ok_or_else(|| io::Error::other("実行ファイルが見つからない"))?;
+				.ok_or_else(|| io::Error::other(tr(Msg::ExecNotFound, &[])))?;
 			clear_electron_run_as_node(&mut Command::new(exe)).spawn()?;
 			Ok(())
 		}
-		Platform::Other => Err(io::Error::other("対象外プラットフォーム")),
+		Platform::Other => Err(io::Error::other(tr(Msg::UnsupportedPlatform, &[]))),
 	}
 }

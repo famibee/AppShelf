@@ -13,6 +13,7 @@ pub mod detect;
 pub mod dialog;
 pub mod download;
 pub mod footer;
+pub mod i18n;
 pub mod inspect;
 pub mod install;
 pub mod launch;

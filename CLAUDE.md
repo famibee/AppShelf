@@ -43,6 +43,15 @@ Shelf は、**エンドユーザーの環境を調べ、アプリをダウンロ
 Win 側セッションへ依頼する。mac で手元ビルドするときの Win 向けスタブは `gen/prebuilt/x86_64-pc-windows-msvc/shelf.exe`（gitignore 済み）に置く。
 生成ツールは、ビルド時に `target/stubs/` へ作ったスタブを同梱して使う（実行時に cargo や Node を呼ばない）。
 
+## 多言語化（ランチャー）
+
+- ランチャーの画面の文字は `app/ui/i18n/<言語>.js`（ja が基準）、Rust 側が作る利用者向けのメッセージは `core/src/i18n.rs`。**文字を足す・変えるときは、全言語分を足す**
+  （画面は `bun run test:i18n` が、キーと `{引数}` の過不足を調べる。Rust 側は `cargo test` が調べる）。用語は `docs/i18n-glossary.md` にそろえる。
+- 文字をコードへ直接書かない（画面は `t('キー')`、Rust は `i18n::tr(Msg::…)`）。事実（HTTP ステータス・終了コード・ハッシュ・OS のエラー文）は訳さず、引数で差し込む。
+- 対応言語を足すときは、`i18n.js` の `I18N_LANGS`、`index.html` の script、`core/src/i18n.rs` の `Lang`、`docs/i18n-glossary.md`、`player-manual.<言語>.md`（全ページ先頭の言語リンクの行も）を合わせる。
+- 生成ツール（`gen/`）の画面は、日本語だけ（多言語化の対象外）。
+- `README.md` は、日本語（上）と English（下の `#english`）を 1 つのファイルに持つ。**どちらかを直したら、もう一方も直す**。
+
 ## 開発で踏みやすい点
 
 - **Rust は rustup 版を使う**。Homebrew 版が PATH で勝つ。`PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc"` を付ける。

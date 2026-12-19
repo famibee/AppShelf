@@ -7,16 +7,17 @@ const { invoke } = window.__TAURI__.core;
 
 // WebView(macOSのWKWebView)ではwindow.alert/confirmが何も表示されず、confirmは常にfalseになる
 // （wryが実装していない）。Tauriのダイアログプラグインで代替する。無ければ標準のalert/confirmに戻す
-function notify(message) {
+// 失敗の通知は kind を 'error' にする（既定の 'info' だと、エラーなのに青い i のアイコンが出る）
+function notify(message, kind = 'error') {
 	const dlg = window.__TAURI__ && window.__TAURI__.dialog;
-	if (dlg && dlg.message) return dlg.message(String(message), {title: 'ランチャー'});
+	if (dlg && dlg.message) return dlg.message(String(message), {title: t('title'), kind});
 	window.alert(message);
 	return Promise.resolve();
 }
 
 async function askYesNo(message, okLabel, cancelLabel) {
 	const dlg = window.__TAURI__ && window.__TAURI__.dialog;
-	if (dlg && dlg.ask) return dlg.ask(String(message), {title: 'ランチャー', kind: 'info', okLabel, cancelLabel});
+	if (dlg && dlg.ask) return dlg.ask(String(message), {title: t('title'), kind: 'info', okLabel, cancelLabel});
 	return window.confirm(message);
 }
 
@@ -38,20 +39,21 @@ function askWithIcon(message, okLabel, cancelLabel, iconPngBase64) {
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
-const STATUS_LABEL = {
-	checking: '確認中…',
-	upToDate: '✓ 最新です',
-	updateAvailable: '更新あり',
-	noUpdateForOs: 'このOS向けの更新なし',
-	archMigration: '更新あり（移行）',
-	legacyOwned: 'AIRNovel製の旧版を確認',
-	notGenuine: '製品版を確認できません',
-	needsConfirmation: '確認が必要',
-	notInstalled: '',
-	notInstalledEventOnly: 'イベント配布のみ',
-	manifestError: '確認できません',
-	manifestErrorInstalled: '確認できません',
+// 状態のコード（Rust の status）→ 辞書のキー。表示のたびに、いまの言語で引く
+const STATUS_KEY = {
+	checking: 'status.checking',
+	upToDate: 'status.upToDate',
+	updateAvailable: 'status.updateAvailable',
+	noUpdateForOs: 'status.noUpdateForOs',
+	archMigration: 'status.archMigration',
+	legacyOwned: 'status.legacyOwned',
+	notGenuine: 'status.notGenuine',
+	needsConfirmation: 'status.needsConfirmation',
+	notInstalledEventOnly: 'status.notInstalledEventOnly',
+	manifestError: 'status.manifestError',
+	manifestErrorInstalled: 'status.manifestError',
 };
+const statusLabel = (status) => STATUS_KEY[status] ? t(STATUS_KEY[status]) : '';
 
 const BADGE_CLASS = {
 	upToDate: 'badge-ok',
@@ -80,6 +82,8 @@ const busy = new Set();	// 更新処理中（順番待ちを含む）の appId
 const waiting = new Map();	// 順番待ちの appId -> その回の目印
 let installQueue = Promise.resolve();	// インストーラーを同時に走らせないための順番
 let manualUrl = '';
+let launcherNameFromConfig = '';
+let circleView = null;	// 言語を切り替えたときにフッターを作り直すため
 
 function el(tag, text, className) {
 	const node = document.createElement(tag);
@@ -101,7 +105,7 @@ async function onLaunchClick(card, btn) {
 		await invoke('launch_app', { appId: card.appId });
 	}
 	catch (e) {
-		notify(`起動できませんでした：${e}`);
+		notify(t('msg.launchFailed', {e}));
 		btn.disabled = false;
 	}
 }
@@ -109,12 +113,12 @@ async function onLaunchClick(card, btn) {
 // 自動で更新できなかったことを知らせ、ダウンロード先のフォルダを開けるようにする。
 // フォルダのパスは長く、ダイアログでは途中で切れるので、文には入れない
 async function notifyWithFolder(message) {
-	if (!await askYesNo(message, 'フォルダを開く', '閉じる')) return;
+	if (!await askYesNo(message, t('act.openFolder'), t('act.close'))) return;
 	try {
 		await invoke('open_download_folder');
 	}
 	catch (e) {
-		await notify(`フォルダを開けませんでした：${e}`);
+		await notify(t('msg.folderFailed', {e}));
 	}
 }
 
@@ -145,13 +149,13 @@ async function updateCard(appId) {
 	}
 
 	if (failure !== undefined) {
-		await notify(`「${cards.get(appId).appName}」の更新に失敗しました：${failure}`);
+		await notify(t('msg.updateFailed', {name: cards.get(appId).appName, e: failure}));
 	}
 	else if (outcome.startsWith('openFailed:')) {
-		await notifyWithFolder(`「${cards.get(appId).appName}」の更新に失敗しました：自動での更新ができず、取得したファイルも開けませんでした（${outcome.slice('openFailed:'.length)}）。セキュリティソフトが止めた可能性があります。`);
+		await notifyWithFolder(t('msg.openFailed', {name: cards.get(appId).appName, e: outcome.slice('openFailed:'.length)}));
 	}
 	else if (outcome === 'downloadedOnly') {
-		await notifyWithFolder('自動での更新ができなかったため、取得したファイルを開きました。表示されたインストーラーの指示に従ってください。インストーラーが表示されない場合は、セキュリティソフトが止めた可能性があります。');
+		await notifyWithFolder(t('msg.downloadedOnly'));
 	}
 	busy.delete(appId);
 	refreshNode(appId);
@@ -182,7 +186,7 @@ function renderUpdateAll() {
 	const btn = $('btnUpdateAll');
 	btn.hidden = ids.length === 0;
 	btn.disabled = busy.size > 0;
-	btn.textContent = `${ids.length} 個の作品を更新`;
+	btn.textContent = t('act.updateAll', {n: ids.length});
 }
 
 const toMB = (bytes) => Math.round(bytes / 1024 / 1024);
@@ -191,13 +195,13 @@ function showProgress({ appId, received, total }) {
 	const node = cardNodes.get(appId);
 	if (!node || !busy.has(appId)) return;
 	const bar = node.querySelector('progress');
-	let text = `ダウンロード中 ${toMB(received)} MB`;
+	let text = t('prog.downloading', {mb: toMB(received)});
 	if (total > 0) {
 		const percent = Math.min(100, Math.floor(received * 100 / total));
 		bar.value = percent;
 		text = percent < 100
-			? `ダウンロード中 ${toMB(received)} MB / ${toMB(total)} MB · ${percent}%`
-			: 'インストール中…';
+			? t('prog.downloadingTotal', {mb: toMB(received), total: toMB(total), percent})
+			: t('prog.installing');
 		node.querySelector('.btnCancel').hidden = percent >= 100;
 	}
 	node.querySelector('.progressText').textContent = text;
@@ -215,10 +219,10 @@ function renderVersion(versionEl, card) {
 	else if (card.status === 'legacyOwned') {
 		// 旧版は別のアプリとして残る（上書きしない）。新版を入手できることを、版つきで見せる
 		if (latest && card.hasArtifact) {
-			if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion} → 新版 `);
+			if (card.legacyVersion) versionEl.append(t('ver.legacyToNew', {legacy: card.legacyVersion}));
 			versionEl.append(el('span', latest, 'versionNew'));
 		}
-		else if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion}`);
+		else if (card.legacyVersion) versionEl.append(t('ver.legacy', {legacy: card.legacyVersion}));
 	}
 	else if (LOCAL_INSTALL_STATES.has(card.status) && local) {
 		versionEl.textContent = `v${local}`;
@@ -226,12 +230,19 @@ function renderVersion(versionEl, card) {
 	// このOS向けの配布物が無いときの「最新」は他OSの版なので出さない（誤解のもと）。
 	// イベント配布のみの作品は配布物を持たないので、版は出す
 	else if (latest && (card.hasArtifact || card.status === 'notInstalledEventOnly')) {
-		versionEl.textContent = `最新: ${latest}`;
+		versionEl.textContent = t('ver.latest', {v: latest});
 	}
 }
 
+// 配布元の既定のマニュアル（docs/player-manual.md）は、選んだ言語の翻訳版（player-manual.<言語>.md）を開く。
+// サークルが別のURLを指定しているときは、そのまま開く。日本語は元のまま
+function localizedManualUrl(url) {
+	if (!url || i18n.lang === 'ja') return url;
+	return url.replace(/\/player-manual\.md(?=$|[?#])/, `/player-manual.${i18n.lang}.md`);
+}
+
 function onOpenUrlClick(url) {
-	return () => invoke('open_url', { url }).catch((e) => notify(`開けませんでした：${e}`));
+	return () => invoke('open_url', { url }).catch((e) => notify(t('msg.openUrlFailed', {e})));
 }
 
 async function onPickLegacyInstallerClick(card, btn) {
@@ -243,21 +254,21 @@ async function onPickLegacyInstallerClick(card, btn) {
 			// 確認結果は保存しない。この場で更新するかを聞くだけ
 			const { hasArtifact, latestVersion, unlisted } = cards.get(card.appId);
 			if (!hasArtifact) {
-				const reason = latestVersion ? 'このOS向けの最新版がないため、ここからは更新できません。'
-					: unlisted ? '最新の配布情報にこの作品がないため、ここからは更新できません。'
-						: '最新版の情報を取得できていません。「更新を確認」を押してから、もう一度インストーラーを選んでください。';
-				await notify(`確認できました。ただし、${reason}`);
+				const reason = latestVersion ? t('msg.reason.noOs')
+					: unlisted ? t('msg.reason.unlisted')
+						: t('msg.reason.noInfo');
+				await notify(t('msg.confirmedBut', {reason}), 'info');
 			}
-			else if (await askWithIcon('確認できました。最新版に更新しますか？', '更新', 'キャンセル', cards.get(card.appId).iconPngBase64)) {
+			else if (await askWithIcon(t('msg.askUpdate'), t('act.update'), t('btn.cancel'), cards.get(card.appId).iconPngBase64)) {
 				await updateCard(card.appId);
 			}
 		}
 		else {
-			notify('選んだファイルは、このアプリの過去の正規版として確認できませんでした。');
+			notify(t('msg.notMatched'), 'info');
 		}
 	}
 	catch (e) {
-		notify(`確認に失敗しました：${e}`);
+		notify(t('msg.verifyFailed', {e}));
 	}
 	finally {
 		btn.disabled = false;
@@ -269,7 +280,10 @@ function applyCard(node, card) {
 	node.querySelector('.cardName').textContent = card.appName;
 
 	renderVersion(node.querySelector('.cardVersion'), card);
-	node.querySelector('.cardSummary').textContent = card.summary;
+	const summaryEl = node.querySelector('.cardSummary');
+	summaryEl.textContent = card.summary;
+	// 作品の説明は制作者が書いた文字列（言語が画面と違うことがある）なので、向きは文字から決める
+	summaryEl.dir = 'auto';
 
 	const icon = node.querySelector('.cardIconImg');
 	if (card.iconPngBase64) {
@@ -281,8 +295,8 @@ function applyCard(node, card) {
 	const progress = node.querySelector('.cardProgress');
 	const progressText = node.querySelector('.progressText');
 	const queued = waiting.has(card.appId);
-	if (updating && (queued || progress.hidden || progressText.textContent === '順番待ち…')) {
-		progressText.textContent = queued ? '順番待ち…' : '準備中…';
+	if (updating && (queued || progress.hidden || progressText.textContent === t('prog.queued'))) {
+		progressText.textContent = queued ? t('prog.queued') : t('prog.preparing');
 		node.querySelector('progress').removeAttribute('value');
 		node.querySelector('.btnCancel').hidden = false;
 	}
@@ -297,9 +311,9 @@ function applyCard(node, card) {
 	const badge = node.querySelector('.statusBadge');
 	// 旧版を確認できても、新版の配布情報が取れない・このOS向けが無いときは、その旨を添える
 	const legacyNote = card.status === 'legacyOwned' && !card.hasArtifact
-		? (card.latestVersion ? '（このOS向けの新版なし）' : card.unlisted ? '（新版の配布情報なし）' : '（新版の情報を取得できません）') : '';
-	badge.textContent = updating ? '更新中…' : card.unlisted && card.status.startsWith('manifestError')
-		? '配布情報がありません' : (STATUS_LABEL[card.status] ?? '') + legacyNote;
+		? t(card.latestVersion ? 'note.legacy.noOs' : card.unlisted ? 'note.legacy.unlisted' : 'note.legacy.noInfo') : '';
+	badge.textContent = updating ? t('status.updating') : card.unlisted && card.status.startsWith('manifestError')
+		? t('status.noDist') : statusLabel(card.status) + legacyNote;
 	badge.className = `statusBadge ${BADGE_CLASS[card.status] ?? ''}`;
 
 	const actions = node.querySelector('.cardActions');
@@ -307,36 +321,37 @@ function applyCard(node, card) {
 	if (updating) return;
 
 	if (CAN_LAUNCH_STATES.has(card.status)) {
-		actions.appendChild(makeButton('起動', (e) => onLaunchClick(card, e.target)));
+		actions.appendChild(makeButton(t('act.launch'), (e) => onLaunchClick(card, e.target)));
 	}
 	if (card.status === 'updateAvailable' || card.status === 'archMigration') {
-		actions.appendChild(makeButton('更新', () => updateCard(card.appId), 'btnPrimary'));
+		actions.appendChild(makeButton(t('act.update'), () => updateCard(card.appId), 'btnPrimary'));
 	}
 	if (card.status === 'legacyOwned') {
-		if (card.hasArtifact) actions.appendChild(makeButton('新版を入手', () => updateCard(card.appId), 'btnPrimary'));
+		if (card.hasArtifact) actions.appendChild(makeButton(t('act.getNew'), () => updateCard(card.appId), 'btnPrimary'));
 		else if (!card.latestVersion && !card.unlisted) {
-			actions.appendChild(makeButton('再試行', () => invoke('refresh').catch((e) => notify(`再試行に失敗：${e}`))));
+			actions.appendChild(makeButton(t('act.retry'), () => invoke('refresh').catch((e) => notify(t('msg.retryFailed', {e})))));
 		}
 	}
 	if (card.status === 'needsConfirmation') {
-		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target), 'btnPrimary'));
+		actions.appendChild(makeButton(t('act.pickInstaller'), (e) => onPickLegacyInstallerClick(card, e.target), 'btnPrimary'));
 	}
 	// 製品版と確かめられないときは、入手先と説明への出口を出す
 	if (card.status === 'notGenuine' || card.status === 'needsConfirmation') {
-		if (card.storeUrl) actions.appendChild(makeButton(card.storeLabel || '購入先を開く', onOpenUrlClick(card.storeUrl)));
-		if (manualUrl) actions.appendChild(makeButton('詳しく見る', onOpenUrlClick(manualUrl)));
+		if (card.storeUrl) actions.appendChild(makeButton(card.storeLabel || t('act.openStore'), onOpenUrlClick(card.storeUrl)));
+		if (manualUrl) actions.appendChild(makeButton(t('act.details'), () => onOpenUrlClick(localizedManualUrl(manualUrl))()));
 	}
 	if (card.status === 'notInstalled' && card.storeUrl) {
-		actions.appendChild(makeButton(card.storeLabel || '配布サイトを開く', onOpenUrlClick(card.storeUrl)));
+		actions.appendChild(makeButton(card.storeLabel || t('act.openSite'), onOpenUrlClick(card.storeUrl)));
 	}
 	if (!card.unlisted && (card.status === 'manifestError' || card.status === 'manifestErrorInstalled')) {
-		actions.appendChild(makeButton('再試行', () => invoke('refresh').catch((e) => notify(`再試行に失敗：${e}`))));
+		actions.appendChild(makeButton(t('act.retry'), () => invoke('refresh').catch((e) => notify(t('msg.retryFailed', {e})))));
 	}
 }
 
 function renderCard(card) {
 	const tmpl = $('tmplCard');
 	const node = tmpl.content.firstElementChild.cloneNode(true);
+	i18n.translateTree(node);
 	applyCard(node, card);
 	return node;
 }
@@ -363,14 +378,19 @@ function placeCard(card) {
 	renderUpdateAll();
 }
 
+function showLauncherName() {
+	$('launcherName').textContent = launcherNameFromConfig || t('title');
+}
+
 function renderCircleFooter(view) {
+	circleView = view;
 	if (!view.circleName) return;
 	$('circleFooter').hidden = false;
 	$('circleName').textContent = view.circleName;
 
 	const links = [];
-	if (view.circleSiteUrl) links.push(['公式サイト', view.circleSiteUrl]);
-	if (view.circleSupportUrl) links.push(['不具合の報告', view.circleSupportUrl]);
+	if (view.circleSiteUrl) links.push([t('link.official'), view.circleSiteUrl]);
+	if (view.circleSupportUrl) links.push([t('link.support'), view.circleSupportUrl]);
 	if (view.circleEmail) links.push([view.circleEmail, `mailto:${view.circleEmail}`]);
 
 	const nav = $('circleLinks');
@@ -390,13 +410,14 @@ async function loadInitialView() {
 	}
 	catch (e) {
 		$('emptyNotice').hidden = false;
-		$('emptyNotice').textContent = `起動時の読み込みに失敗しました：${e}`;
+		$('emptyNotice').textContent = t('msg.initFailed', {e});
 		return;
 	}
 
-	$('launcherName').textContent = view.launcherName || 'ランチャー';
+	launcherNameFromConfig = view.launcherName || '';
+	showLauncherName();
 	manualUrl = view.manualUrl || '';
-	$('btnManual').addEventListener('click', () => invoke('open_url', { url: view.manualUrl }));
+	$('btnManual').addEventListener('click', () => invoke('open_url', { url: localizedManualUrl(view.manualUrl) }));
 	renderCircleFooter(view);
 
 	if (view.cards.length === 0) {
@@ -408,7 +429,7 @@ async function loadInitialView() {
 	// ランチャー自身の更新（配布先が設定されているときだけ動く。更新したら再起動する）
 	invoke('launcher_self_update').catch((e) => {
 		$('selfUpdateNotice').hidden = false;
-		$('selfUpdateNotice').textContent = `ランチャー自身の更新に失敗しました：${e}`;
+		$('selfUpdateNotice').textContent = t('msg.selfUpdateFailed', {e});
 	});
 
 	// 起動直後にキャッシュを先に出し、裏でマニフェストを取り直す（オフラインでも画面が出る）
@@ -421,7 +442,7 @@ listen('download-progress', (e) => showProgress(e.payload));
 listen('launcher-updating', (e) => {
 	const n = $('selfUpdateNotice');
 	n.hidden = false;
-	n.textContent = `ランチャーの新しい版（${e.payload}）を取得しています。終わると自動で再起動します…`;
+	n.textContent = t('msg.selfUpdating', {v: e.payload});
 });
 
 $('btnUpdateAll').addEventListener('click', async () => {
@@ -434,8 +455,36 @@ $('btnUpdateAll').addEventListener('click', async () => {
 $('btnRefresh').addEventListener('click', () => {
 	$('btnRefresh').disabled = true;
 	invoke('refresh')
-		.catch((e) => notify(`更新確認に失敗しました：${e}`))
+		.catch((e) => notify(t('msg.refreshFailed', {e})))
 		.finally(() => { $('btnRefresh').disabled = false; });
 });
+
+// 言語の切り替え。選択肢は「OS の言語に従う」（既定）と、各言語の自分の表記の名前
+const langSelect = $('langSelect');
+
+function buildLangSelect() {
+	langSelect.textContent = '';
+	langSelect.appendChild(new Option(t('lang.auto'), 'auto'));
+	for (const l of I18N_LANGS) langSelect.appendChild(new Option(l.name, l.code));
+	langSelect.value = i18n.choice;
+}
+
+// 言語を切り替えたとき、すでに出ている文字を作り直す（進行中の取得の文言は、次の進捗で切り替わる）
+function rerenderForLanguage() {
+	buildLangSelect();
+	showLauncherName();
+	for (const [appId, node] of cardNodes) {
+		i18n.translateTree(node);
+		applyCard(node, cards.get(appId));
+	}
+	renderUpdateAll();
+	if (circleView) renderCircleFooter(circleView);
+}
+
+langSelect.addEventListener('change', () => i18n.setChoice(langSelect.value));
+i18n.onChange(rerenderForLanguage);
+i18n.init();
+buildLangSelect();
+showLauncherName();
 
 loadInitialView();

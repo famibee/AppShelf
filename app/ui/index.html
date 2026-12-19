@@ -3,7 +3,7 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>ランチャー</title>
+	<title data-i18n="title">ランチャー</title>
 	<link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,7 +11,10 @@
 		<h1 id="launcherName">ランチャー</h1>
 		<div class="headerActions">
 			<button type="button" id="btnUpdateAll" class="btnPrimary" hidden></button>
-			<button type="button" id="btnRefresh" class="btnGhost">更新を確認</button>
+			<label class="langPicker"><span data-i18n="lang.label">言語</span>
+				<select id="langSelect"></select>
+			</label>
+			<button type="button" id="btnRefresh" class="btnGhost" data-i18n="btn.refresh">更新を確認</button>
 		</div>
 	</header>
 
@@ -19,22 +22,22 @@
 
 	<main>
 		<section id="installedSection">
-			<h2>インストール済み</h2>
+			<h2 data-i18n="section.installed">インストール済み</h2>
 			<div id="installedCards" class="cardGrid"></div>
 		</section>
 
 		<section id="notInstalledSection" hidden>
-			<h2>未インストール</h2>
+			<h2 data-i18n="section.notInstalled">未インストール</h2>
 			<div id="notInstalledCards" class="cardGrid cardGridDim"></div>
 		</section>
 
-		<p id="emptyNotice" class="emptyNotice" hidden>作品情報を読み込めませんでした。</p>
+		<p id="emptyNotice" class="emptyNotice" data-i18n="empty.noData" hidden>作品情報を読み込めませんでした。</p>
 	</main>
 
 	<footer id="circleFooter" hidden>
 		<span id="circleName"></span>
 		<nav id="circleLinks"></nav>
-		<button type="button" id="btnManual" class="btnGhost">使い方</button>
+		<button type="button" id="btnManual" class="btnGhost" data-i18n="btn.manual">使い方</button>
 	</footer>
 
 	<template id="tmplCard">
@@ -53,7 +56,7 @@
 			<div class="cardProgress" hidden>
 				<div class="progressRow">
 					<span class="progressText"></span>
-					<button class="btnCancel" type="button">キャンセル</button>
+					<button class="btnCancel" type="button" data-i18n="btn.cancel">キャンセル</button>
 				</div>
 				<progress max="100"></progress>
 			</div>
@@ -75,6 +78,17 @@
 		</form>
 	</dialog>
 
+	<script src="i18n/ja.js"></script>
+	<script src="i18n/en.js"></script>
+	<script src="i18n/es.js"></script>
+	<script src="i18n/zh-Hans.js"></script>
+	<script src="i18n/zh-Hant.js"></script>
+	<script src="i18n/ar.js"></script>
+	<script src="i18n/hi.js"></script>
+	<script src="i18n/ko.js"></script>
+	<script src="i18n/fr.js"></script>
+	<script src="i18n/pt-BR.js"></script>
+	<script src="i18n.js"></script>
 	<script src="main.js"></script>
 </body>
 </html>

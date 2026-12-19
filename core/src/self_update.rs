@@ -17,10 +17,14 @@
 // 差し替え：
 // - Win: 実行中の exe は上書きできないが、名前の変更はできる。`<exe>.old` へ退避してから新しい exe を置く。
 //   退避したファイルは、次の起動時に消す（`cleanup_leftovers`）。
+//   設定が別ファイル（`<exe名>.shelf-config.json`。config.rs）の配布物では、更新ファイルの `winConfig` に
+//   設定ファイルの名前・sha256 も入る。設定ファイルを先に差し替え、そのあと exe を差し替える
+//   （exe が失敗したら、設定ファイルを元に戻す）。exe は、署名済みの共通のものなので、版が上がっても同じバイト列になりうる。
 // - mac: `.app` をまるごと入れ替える（`<app>.old` へ退避→ditto→退避分を削除）。
 //
 // 開発時（環境変数 SHELF_CONFIG あり、または mac で `.app` の中から動いていない）は更新しない。
 
+use crate::i18n::{tr, Msg};
 use crate::{checksum, config, detect, download, manifest, version};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -47,12 +51,23 @@ pub struct UpdateInfo {
 	pub mac: Option<UpdateAsset>,
 	#[serde(default)]
 	pub win: Option<UpdateAsset>,
+	/// Win の別置きの設定ファイル。無ければ、旧形式（exe の末尾に設定が埋め込まれている）の更新
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub win_config: Option<UpdateAsset>,
 }
 
 /// 更新が見つかったときの、取得に必要な情報
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingUpdate {
 	pub version: String,
+	pub url: String,
+	pub sha256: String,
+	/// Win の別置きの設定ファイル（あれば、exe より先に差し替える）
+	pub config: Option<PendingFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingFile {
 	pub url: String,
 	pub sha256: String,
 }
@@ -71,13 +86,13 @@ pub enum UpdateError {
 impl std::fmt::Display for UpdateError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::Fetch(e) => write!(f, "更新情報の取得に失敗: {e}"),
-			Self::Signature(e) => write!(f, "更新情報の署名検証に失敗: {e}"),
-			Self::Parse(e) => write!(f, "更新情報の解析に失敗: {e}"),
-			Self::Download(e) => write!(f, "更新ファイルの取得に失敗: {e}"),
-			Self::Cancelled => write!(f, "キャンセルされた"),
-			Self::Mismatch(e) => write!(f, "取得した更新ファイルを使えない: {e}"),
-			Self::Install(e) => write!(f, "更新の差し替えに失敗: {e}"),
+			Self::Fetch(e) => write!(f, "{}", tr(Msg::UpdateFetch, &[e])),
+			Self::Signature(e) => write!(f, "{}", tr(Msg::UpdateSignature, &[e])),
+			Self::Parse(e) => write!(f, "{}", tr(Msg::UpdateParse, &[e])),
+			Self::Download(e) => write!(f, "{}", tr(Msg::UpdateDownload, &[e])),
+			Self::Cancelled => write!(f, "{}", tr(Msg::Cancelled, &[])),
+			Self::Mismatch(e) => write!(f, "{}", tr(Msg::UpdateMismatch, &[e])),
+			Self::Install(e) => write!(f, "{}", tr(Msg::UpdateInstall, &[e])),
 		}
 	}
 }
@@ -107,7 +122,7 @@ pub fn tag_from_release_url(url: &str) -> Option<String> {
 /// リポジトリの最新リリースの版を調べる。`/releases/latest` がリダイレクトする先のURLを見るだけで、
 /// GitHub API は使わない。通知専用（取得物は実行しない）
 pub fn fetch_latest_version(repo_url: &str) -> Result<Option<String>, UpdateError> {
-	let (owner, repo) = parse_repo_url(repo_url).ok_or_else(|| UpdateError::Parse(format!("GitHub のリポジトリの形ではない: {repo_url}")))?;
+	let (owner, repo) = parse_repo_url(repo_url).ok_or_else(|| UpdateError::Parse(tr(Msg::NotGithubRepo, &[&repo_url])))?;
 	manifest::curl_effective_url(&format!("https://github.com/{owner}/{repo}/releases/latest"))
 		.map(|u| tag_from_release_url(&u))
 		.map_err(|e| UpdateError::Fetch(e.to_string()))
@@ -121,11 +136,11 @@ pub fn parse_update(body: &[u8]) -> Result<UpdateInfo, UpdateError> {
 /// 更新ファイルを（署名つきで）取得して、この環境で更新が要るかを返す。要らなければ None
 pub fn check(cfg: &config::EmbeddedConfig, platform: detect::Platform) -> Result<Option<PendingUpdate>, UpdateError> {
 	let Some((owner, repo)) = parse_repo_url(&cfg.launcher_repo_url) else {
-		return Err(UpdateError::Parse(format!("ランチャー配布先のURLが GitHub のリポジトリの形ではない: {}", cfg.launcher_repo_url)));
+		return Err(UpdateError::Parse(tr(Msg::LauncherRepoNotGithub, &[&cfg.launcher_repo_url])));
 	};
 	let body_url = release_file_url(&owner, &repo, UPDATE_FILE);
 	let body = manifest::curl_get(&body_url).map_err(|e| UpdateError::Fetch(e.to_string()))?;
-	let sig = manifest::curl_get(&format!("{body_url}.sig")).map_err(|e| UpdateError::Fetch(format!("署名の取得に失敗: {e}")))?;
+	let sig = manifest::curl_get(&format!("{body_url}.sig")).map_err(|e| UpdateError::Fetch(tr(Msg::SignatureFetch, &[&e])))?;
 	manifest::verify_signature(&cfg.manifest_public_key, &body, String::from_utf8_lossy(&sig).trim())
 		.map_err(UpdateError::Signature)?;
 	let info = parse_update(&body)?;
@@ -141,11 +156,20 @@ pub fn decide(info: &UpdateInfo, current: &str, platform: detect::Platform, owne
 		detect::Platform::Other => return None,
 	};
 	// ファイル名に `/` が入る等で別の場所を指せないようにする
-	if asset.asset.is_empty() || asset.asset.contains(['/', '\\']) { return None; }
+	let bad_name = |name: &str| name.is_empty() || name.contains(['/', '\\']);
+	if bad_name(&asset.asset) { return None; }
+	let config = match (platform, info.win_config.as_ref()) {
+		(detect::Platform::Windows, Some(c)) => {
+			if bad_name(&c.asset) { return None; }
+			Some(PendingFile { url: release_file_url(owner, repo, &c.asset), sha256: c.sha256.clone() })
+		}
+		_ => None,
+	};
 	Some(PendingUpdate {
 		version: info.version.clone(),
 		url: release_file_url(owner, repo, &asset.asset),
 		sha256: asset.sha256.clone(),
+		config,
 	})
 }
 
@@ -174,6 +198,9 @@ pub fn cleanup_leftovers(exe_path: &Path) {
 		let old = with_suffix(&t, ".old");
 		if old.is_dir() { let _ = std::fs::remove_dir_all(&old); } else { let _ = std::fs::remove_file(&old); }
 	}
+	if let Some(side) = config::win_sidecar_config_path(exe_path) {
+		let _ = std::fs::remove_file(with_suffix(&side, ".old"));
+	}
 }
 
 /// 単体ファイル（Win の exe）の差し替え。実行中でも、名前の変更はできるので旧版は `.old` へ退避する。
@@ -190,19 +217,32 @@ pub fn swap_file(current: &Path, new_file: &Path) -> io::Result<()> {
 	Ok(())
 }
 
+/// Win の設定ファイル（別置き）を、`current`（`<exe名>.shelf-config.json`）へ差し替える。
+/// まだ無ければ（旧形式からの移行）、置くだけ。戻り値は、元に戻すための退避先（旧設定があったときだけ）
+pub fn swap_config(current: &Path, new_file: &Path) -> io::Result<Option<PathBuf>> {
+	if current.exists() {
+		swap_file(current, new_file)?;
+		Ok(Some(with_suffix(current, ".old")))
+	}
+	else {
+		std::fs::copy(new_file, current)?;
+		Ok(None)
+	}
+}
+
 /// 取得物（Win の exe）に埋め込まれた設定の版を読む
 #[cfg(target_os = "windows")]
 fn embedded_version_in_exe(path: &Path) -> Result<String, UpdateError> {
 	let bytes = std::fs::read(path).map_err(|e| UpdateError::Mismatch(e.to_string()))?;
 	let json = crate::footer::extract_trailing_json(&bytes)
-		.ok_or_else(|| UpdateError::Mismatch("設定が埋め込まれていない".to_string()))?;
+		.ok_or_else(|| UpdateError::Mismatch(tr(Msg::ConfigNotEmbedded, &[])))?;
 	config::parse(&json).map(|c| c.launcher_version).map_err(|e| UpdateError::Mismatch(e.to_string()))
 }
 
 fn check_embedded_version(actual: &str, expected: &str) -> Result<(), UpdateError> {
 	if version::is_same(actual, expected) && !actual.trim().is_empty() { Ok(()) }
 	else {
-		Err(UpdateError::Mismatch(format!("取得物に埋め込まれた版（{actual}）が、更新ファイルの版（{expected}）と一致しない")))
+		Err(UpdateError::Mismatch(tr(Msg::EmbeddedVersionMismatch, &[&actual, &expected])))
 	}
 }
 
@@ -210,38 +250,68 @@ fn check_embedded_version(actual: &str, expected: &str) -> Result<(), UpdateErro
 pub fn apply(pending: &PendingUpdate, exe_path: &Path, work_dir: &Path, cancel: &AtomicBool) -> Result<(), UpdateError> {
 	let path = download::download(&pending.url, work_dir, cancel)
 		.map_err(|e| if download::is_cancelled(&e) { UpdateError::Cancelled } else { UpdateError::Download(e.to_string()) })?;
-	let result = verify_and_install(pending, &path, exe_path);
+	let config_path = match &pending.config {
+		Some(c) => Some(download::download(&c.url, work_dir, cancel)
+			.map_err(|e| if download::is_cancelled(&e) { UpdateError::Cancelled } else { UpdateError::Download(e.to_string()) })?),
+		None => None,
+	};
+	let result = verify_and_install(pending, &path, config_path.as_deref(), exe_path);
 	let _ = std::fs::remove_file(&path);
+	if let Some(c) = &config_path { let _ = std::fs::remove_file(c); }
 	result?;
-	relaunch(exe_path).map_err(|e| UpdateError::Install(format!("新しいランチャーを起動できなかった: {e}")))
+	relaunch(exe_path).map_err(|e| UpdateError::Install(tr(Msg::RelaunchFailed, &[&e])))
 }
 
-fn verify_and_install(pending: &PendingUpdate, downloaded: &Path, exe_path: &Path) -> Result<(), UpdateError> {
-	let actual = checksum::file_checksum(downloaded).map_err(|e| UpdateError::Download(format!("検証用ハッシュの計算に失敗: {e}")))?;
-	if !actual.eq_ignore_ascii_case(&pending.sha256) {
-		return Err(UpdateError::Mismatch(format!("ハッシュが一致しない（期待: {}, 実際: {actual}）", pending.sha256)));
+fn verify_hash(downloaded: &Path, expected: &str) -> Result<(), UpdateError> {
+	let actual = checksum::file_checksum(downloaded).map_err(|e| UpdateError::Download(tr(Msg::HashComputeFailed, &[&e])))?;
+	if actual.eq_ignore_ascii_case(expected) { Ok(()) }
+	else { Err(UpdateError::Mismatch(tr(Msg::HashMismatch, &[&expected, &actual]))) }
+}
+
+fn verify_and_install(pending: &PendingUpdate, downloaded: &Path, config_file: Option<&Path>, exe_path: &Path) -> Result<(), UpdateError> {
+	verify_hash(downloaded, &pending.sha256)?;
+	if let (Some(c), Some(p)) = (&pending.config, config_file) {
+		verify_hash(p, &c.sha256)?;
+		let json = std::fs::read_to_string(p).map_err(|e| UpdateError::Mismatch(tr(Msg::ConfigReadFailed, &[&e])))?;
+		let embedded = config::parse(&json).map_err(|e| UpdateError::Mismatch(e.to_string()))?;
+		check_embedded_version(&embedded.launcher_version, &pending.version)?;
 	}
-	install(pending, downloaded, exe_path)
+	install(pending, downloaded, config_file, exe_path)
 }
 
 #[cfg(target_os = "windows")]
-fn install(pending: &PendingUpdate, downloaded: &Path, exe_path: &Path) -> Result<(), UpdateError> {
-	check_embedded_version(&embedded_version_in_exe(downloaded)?, &pending.version)?;
-	swap_file(exe_path, downloaded).map_err(|e| UpdateError::Install(format!("{e}（ランチャーの置き場所に書き込めない可能性）")))
+fn install(pending: &PendingUpdate, downloaded: &Path, config_file: Option<&Path>, exe_path: &Path) -> Result<(), UpdateError> {
+	let write_err = |e: io::Error| UpdateError::Install(tr(Msg::WriteMaybeDenied, &[&e]));
+	let Some(config_file) = config_file else {
+		// 旧形式: 取得した exe の末尾に、設定が埋め込まれている
+		check_embedded_version(&embedded_version_in_exe(downloaded)?, &pending.version)?;
+		return swap_file(exe_path, downloaded).map_err(write_err);
+	};
+	let sidecar = config::win_sidecar_config_path(exe_path).ok_or_else(|| UpdateError::Install(tr(Msg::ConfigPathUnknown, &[])))?;
+	let backup = swap_config(&sidecar, config_file).map_err(write_err)?;
+	if let Err(e) = swap_file(exe_path, downloaded) {
+		// exe を差し替えられなかったので、設定ファイルも元に戻す
+		match backup {
+			Some(old) => { let _ = std::fs::remove_file(&sidecar); let _ = std::fs::rename(old, &sidecar); }
+			None => { let _ = std::fs::remove_file(&sidecar); }
+		}
+		return Err(write_err(e));
+	}
+	Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn install(pending: &PendingUpdate, downloaded: &Path, exe_path: &Path) -> Result<(), UpdateError> {
+fn install(pending: &PendingUpdate, downloaded: &Path, _config_file: Option<&Path>, exe_path: &Path) -> Result<(), UpdateError> {
 	use std::process::Command;
-	let bundle = mac_bundle_path(exe_path).ok_or_else(|| UpdateError::Install(".app の中から動いていない".to_string()))?;
+	let bundle = mac_bundle_path(exe_path).ok_or_else(|| UpdateError::Install(tr(Msg::NotInAppBundle, &[])))?;
 	let attach = Command::new("/usr/bin/hdiutil").args(["attach", "-nobrowse", "-readonly"]).arg(downloaded).output()
 		.map_err(|e| UpdateError::Install(e.to_string()))?;
 	if !attach.status.success() {
-		return Err(UpdateError::Install(format!("hdiutil attach が失敗した: {}", String::from_utf8_lossy(&attach.stderr))));
+		return Err(UpdateError::Install(tr(Msg::HdiutilAttachFailed, &[&String::from_utf8_lossy(&attach.stderr)])));
 	}
 	let text = String::from_utf8_lossy(&attach.stdout).to_string();
 	let line = text.lines().rev().find(|l| l.contains('\t') && l.contains("/Volumes/"))
-		.ok_or_else(|| UpdateError::Install("マウントポイントの行が見つからない".to_string()))?;
+		.ok_or_else(|| UpdateError::Install(tr(Msg::MountLineNotFound, &[])))?;
 	let mut fields = line.split('\t').map(str::trim).filter(|s| !s.is_empty());
 	let device = fields.next().unwrap_or_default().to_string();
 	let mount = PathBuf::from(fields.next_back().unwrap_or_default());
@@ -250,20 +320,20 @@ fn install(pending: &PendingUpdate, downloaded: &Path, exe_path: &Path) -> Resul
 		let app = std::fs::read_dir(&mount).map_err(|e| UpdateError::Install(e.to_string()))?
 			.filter_map(|e| e.ok().map(|e| e.path()))
 			.find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
-			.ok_or_else(|| UpdateError::Mismatch("dmg内に.appが見つからない".to_string()))?;
+			.ok_or_else(|| UpdateError::Mismatch(tr(Msg::AppNotInDmg, &[])))?;
 		let cfg = std::fs::read_to_string(app.join("Contents/Resources/shelf-config.json"))
-			.map_err(|e| UpdateError::Mismatch(format!("設定を読めない: {e}")))?;
+			.map_err(|e| UpdateError::Mismatch(tr(Msg::ConfigReadFailed, &[&e])))?;
 		let embedded = config::parse(&cfg).map_err(|e| UpdateError::Mismatch(e.to_string()))?;
 		check_embedded_version(&embedded.launcher_version, &pending.version)?;
 
 		let old = with_suffix(&bundle, ".old");
 		let _ = std::fs::remove_dir_all(&old);
-		std::fs::rename(&bundle, &old).map_err(|e| UpdateError::Install(format!("{e}（ランチャーの置き場所に書き込めない可能性）")))?;
+		std::fs::rename(&bundle, &old).map_err(|e| UpdateError::Install(tr(Msg::WriteMaybeDenied, &[&e])))?;
 		let ditto = Command::new("/usr/bin/ditto").arg(&app).arg(&bundle).status();
 		if !matches!(ditto, Ok(s) if s.success()) {
 			let _ = std::fs::remove_dir_all(&bundle);
 			let _ = std::fs::rename(&old, &bundle);	// 失敗したら退避した旧版を戻す
-			return Err(UpdateError::Install("ditto によるコピーに失敗した".to_string()));
+			return Err(UpdateError::Install(tr(Msg::DittoFailed, &[])));
 		}
 		let _ = std::fs::remove_dir_all(&old);
 		Ok(())
@@ -273,8 +343,8 @@ fn install(pending: &PendingUpdate, downloaded: &Path, exe_path: &Path) -> Resul
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn install(_: &PendingUpdate, _: &Path, _: &Path) -> Result<(), UpdateError> {
-	Err(UpdateError::Install("対象外プラットフォーム".to_string()))
+fn install(_: &PendingUpdate, _: &Path, _: Option<&Path>, _: &Path) -> Result<(), UpdateError> {
+	Err(UpdateError::Install(tr(Msg::UnsupportedPlatform, &[])))
 }
 
 #[cfg(target_os = "windows")]
@@ -284,13 +354,13 @@ fn relaunch(exe_path: &Path) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn relaunch(exe_path: &Path) -> io::Result<()> {
-	let bundle = mac_bundle_path(exe_path).ok_or_else(|| io::Error::other(".app の中から動いていない"))?;
+	let bundle = mac_bundle_path(exe_path).ok_or_else(|| io::Error::other(tr(Msg::NotInAppBundle, &[])))?;
 	std::process::Command::new("/usr/bin/open").arg("-n").arg(bundle).spawn().map(|_| ())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn relaunch(_: &Path) -> io::Result<()> {
-	Err(io::Error::other("対象外プラットフォーム"))
+	Err(io::Error::other(tr(Msg::UnsupportedPlatform, &[])))
 }
 
 #[cfg(test)]
@@ -337,6 +407,33 @@ mod tests {
 		assert_eq!(decide(&info(), "1.2.0", Platform::Mac, "o", "r"), None);
 		assert_eq!(decide(&info(), "1.3.0", Platform::Mac, "o", "r"), None);
 		assert_eq!(decide(&info(), "1.1.0", Platform::Other, "o", "r"), None);
+	}
+
+	#[test]
+	fn decide_adds_the_win_config_only_for_windows() {
+		let mut i = info();
+		i.win_config = Some(UpdateAsset { asset: "L.shelf-config.json".to_string(), sha256: "cc".to_string(), size: 3 });
+		let w = decide(&i, "1.1.9", Platform::Windows, "o", "r").unwrap();
+		assert_eq!(w.config, Some(PendingFile { url: "https://github.com/o/r/releases/latest/download/L.shelf-config.json".to_string(), sha256: "cc".to_string() }));
+		assert_eq!(decide(&i, "1.1.9", Platform::Mac, "o", "r").unwrap().config, None);
+		assert_eq!(decide(&info(), "1.1.9", Platform::Windows, "o", "r").unwrap().config, None);	// 旧形式
+		i.win_config.as_mut().unwrap().asset = "../c.json".to_string();
+		assert_eq!(decide(&i, "1.1.9", Platform::Windows, "o", "r"), None);
+	}
+
+	#[test]
+	fn swap_config_places_the_file_even_when_there_was_none() {
+		let dir = std::env::temp_dir().join(format!("shelf_selfupdate_test_cfg_{}", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let cur = dir.join("L.shelf-config.json");
+		let new = dir.join("new.json");
+		std::fs::write(&new, b"new").unwrap();
+		assert_eq!(swap_config(&cur, &new).unwrap(), None);
+		assert_eq!(std::fs::read(&cur).unwrap(), b"new");
+		std::fs::write(&new, b"newer").unwrap();
+		assert_eq!(swap_config(&cur, &new).unwrap(), Some(dir.join("L.shelf-config.json.old")));
+		assert_eq!(std::fs::read(dir.join("L.shelf-config.json.old")).unwrap(), b"new");
+		std::fs::remove_dir_all(&dir).unwrap();
 	}
 
 	#[test]

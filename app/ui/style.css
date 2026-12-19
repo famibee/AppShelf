@@ -116,7 +116,9 @@ section + section { margin-top: 24px; }
 .cardActions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
 .cardActions button { flex: 1 1 auto; }
 
-.headerActions { display: flex; gap: 8px; }
+.headerActions { display: flex; gap: 8px; align-items: center; }
+.langPicker { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.langPicker select { font: inherit; color: var(--text); background: var(--surface, transparent); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
 
 .btnAction, .btnGhost {
 	font: inherit;

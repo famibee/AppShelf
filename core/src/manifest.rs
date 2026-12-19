@@ -13,6 +13,7 @@
 // （本文バイト列そのものに対するed25519署名、base64エンコード）に分けて置く。
 // 生成ツール側がアップロード時にこの2本を作る（第2段階で実装）。
 
+use crate::i18n::{tr, Msg};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -126,9 +127,9 @@ pub enum ManifestError {
 impl std::fmt::Display for ManifestError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::Fetch(e) => write!(f, "マニフェストの取得に失敗: {e}"),
-			Self::Signature(e) => write!(f, "マニフェストの署名検証に失敗: {e}"),
-			Self::Parse(e) => write!(f, "マニフェストの解析に失敗: {e}"),
+			Self::Fetch(e) => write!(f, "{}", tr(Msg::ManifestFetch, &[e])),
+			Self::Signature(e) => write!(f, "{}", tr(Msg::ManifestSignature, &[e])),
+			Self::Parse(e) => write!(f, "{}", tr(Msg::ManifestParse, &[e])),
 		}
 	}
 }
@@ -162,20 +163,20 @@ pub fn verify_signature(public_key_b64: &str, body: &[u8], signature_b64: &str) 
 	use ed25519_dalek::{Signature, VerifyingKey};
 
 	let key_bytes = STANDARD.decode(public_key_b64.trim())
-		.map_err(|e| format!("公開鍵のbase64デコードに失敗: {e}"))?;
+		.map_err(|e| tr(Msg::PublicKeyB64, &[&e]))?;
 	let key_bytes: [u8; 32] = key_bytes.try_into()
-		.map_err(|_| "公開鍵は32バイトである必要がある".to_string())?;
+		.map_err(|_| tr(Msg::PublicKeyLen, &[]))?;
 	let verifying_key = VerifyingKey::from_bytes(&key_bytes)
-		.map_err(|e| format!("公開鍵の形式が不正: {e}"))?;
+		.map_err(|e| tr(Msg::PublicKeyFormat, &[&e]))?;
 
 	let sig_bytes = STANDARD.decode(signature_b64.trim())
-		.map_err(|e| format!("署名のbase64デコードに失敗: {e}"))?;
+		.map_err(|e| tr(Msg::SigB64, &[&e]))?;
 	let sig_bytes: [u8; 64] = sig_bytes.try_into()
-		.map_err(|_| "署名は64バイトである必要がある".to_string())?;
+		.map_err(|_| tr(Msg::SigLen, &[]))?;
 	let signature = Signature::from_bytes(&sig_bytes);
 
 	verifying_key.verify_strict(body, &signature)
-		.map_err(|e| format!("署名が一致しない: {e}"))
+		.map_err(|e| tr(Msg::SigMismatch, &[&e]))
 }
 
 /// 本文バイト列に ed25519 で署名し、base64（標準アルファベット）を返す。
@@ -199,7 +200,7 @@ fn parse_body(body: &[u8]) -> Result<Manifest, ManifestError> {
 pub fn fetch_and_verify(manifest_url: &str, public_key_b64: &str) -> Result<(Manifest, Vec<u8>), ManifestError> {
 	let body = curl_get(manifest_url).map_err(|e| ManifestError::Fetch(e.to_string()))?;
 	let sig_url = format!("{manifest_url}.sig");
-	let sig_bytes = curl_get(&sig_url).map_err(|e| ManifestError::Fetch(format!("署名の取得に失敗: {e}")))?;
+	let sig_bytes = curl_get(&sig_url).map_err(|e| ManifestError::Fetch(tr(Msg::SignatureFetch, &[&e])))?;
 	let sig_b64 = String::from_utf8_lossy(&sig_bytes).trim().to_string();
 
 	verify_signature(public_key_b64, &body, &sig_b64).map_err(ManifestError::Signature)?;

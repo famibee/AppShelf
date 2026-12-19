@@ -19,6 +19,7 @@
 // ヒューリスティックにやや引っかかりやすくなる。ただし本来の目的（正規購入者への更新配布）
 // そのものであり、多くの正規アップデーターも同じ動作をするため許容する。
 
+use crate::i18n::{tr, Msg};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -67,11 +68,13 @@ pub fn hide_console(cmd: &mut Command) -> &mut Command {
 pub fn curl_failure_message(status: &std::process::ExitStatus, stderr: &[u8]) -> String {
 	let detail = String::from_utf8_lossy(stderr);
 	let detail = detail.trim();
+	// ExitStatus の表示は標準ライブラリの英語（"exit code: 37"）なので、終了コードの数値だけを差し込む
+	let code = status.code().map_or_else(|| "?".to_string(), |c| c.to_string());
 	if detail.is_empty() {
-		format!("curl が失敗した（終了コード: {status}）")
+		tr(Msg::CurlFailed, &[&code])
 	}
 	else {
-		format!("curl が失敗した（終了コード: {status}）: {detail}")
+		tr(Msg::CurlFailedDetail, &[&code, &detail])
 	}
 }
 
@@ -128,7 +131,7 @@ pub fn download(url: &str, dest_dir: &Path, cancel: &AtomicBool) -> io::Result<P
 			let _ = child.kill();
 			let _ = child.wait();
 			let _ = std::fs::remove_file(&out_path);
-			return Err(io::Error::new(io::ErrorKind::Interrupted, "キャンセルされた"));
+			return Err(io::Error::new(io::ErrorKind::Interrupted, tr(Msg::Cancelled, &[])));
 		}
 		if let Some(status) = child.try_wait()? { break status; }
 		std::thread::sleep(Duration::from_millis(100));
@@ -182,12 +185,12 @@ pub fn open_url(url: &str) -> io::Result<()> {
 	// ShellExecuteW は 32 以下が失敗
 	let code = result.0 as isize;
 	if code > 32 { Ok(()) }
-	else { Err(io::Error::other(format!("URL を開けなかった（コード: {code}）"))) }
+	else { Err(io::Error::other(tr(Msg::UrlOpenFailed, &[&code]))) }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn open_url(_url: &str) -> io::Result<()> {
-	Err(io::Error::other("対象外プラットフォーム"))
+	Err(io::Error::other(tr(Msg::UnsupportedPlatform, &[])))
 }
 
 #[cfg(test)]

@@ -8,11 +8,14 @@
 //   2026-11-16 実機検証：Resources配下への追加だけでも
 //   `codesign --verify --deep --strict` が失敗する。生成ツールが config 埋め込み後に
 //   `codesign -s - --force --deep` で再署名することが前提）
-// - win: 自分自身（exe）の末尾に footer.rs の形式で連結
+// - win: exe の隣の `<exe名（拡張子なし）>.shelf-config.json`（署名済みの共通 exe を書き換えないため。
+//   2026-12-19 から。exe を改名したら、このファイルも同じ名前に改名する）。
+//   なければ、旧形式（自分自身の末尾に footer.rs の形式で連結したもの）を読む
 // - どちらにも無ければ環境変数 `SHELF_CONFIG=<path>`（開発用。生成ツールの出力物を作らずに
 //   `tauri dev` で動かすためのもの。リリースビルドでも明示的に付けた場合は使える）
 
 use crate::footer;
+use crate::i18n::{tr, Msg};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -104,9 +107,9 @@ pub enum ConfigError {
 impl std::fmt::Display for ConfigError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::NotFound => write!(f, "埋め込み設定が見つからない"),
-			Self::Io(e) => write!(f, "設定ファイルの読み込みに失敗: {e}"),
-			Self::Json(e) => write!(f, "設定の解析に失敗: {e}"),
+			Self::NotFound => write!(f, "{}", tr(Msg::ConfigNotFound, &[])),
+			Self::Io(e) => write!(f, "{}", tr(Msg::ConfigIo, &[e])),
+			Self::Json(e) => write!(f, "{}", tr(Msg::ConfigJson, &[e])),
 		}
 	}
 }
@@ -118,6 +121,15 @@ fn mac_resource_config_path(exe_path: &Path) -> Option<PathBuf> {
 	let contents_dir = exe_path.parent()?.parent()?;	// .../Contents
 	Some(contents_dir.join("Resources").join("shelf-config.json"))
 }
+
+/// win: exe の隣に置く設定ファイルのパス（`Foo.exe` → `Foo.shelf-config.json`）
+pub fn win_sidecar_config_path(exe_path: &Path) -> Option<PathBuf> {
+	let stem = exe_path.file_stem()?.to_string_lossy().to_string();
+	Some(exe_path.with_file_name(format!("{stem}{WIN_SIDECAR_SUFFIX}")))
+}
+
+/// win の設定ファイル名の末尾（`<exe名>` の後ろに付く）
+pub const WIN_SIDECAR_SUFFIX: &str = ".shelf-config.json";
 
 pub fn parse(json: &str) -> Result<EmbeddedConfig, ConfigError> {
 	serde_json::from_str(json).map_err(ConfigError::Json)
@@ -139,6 +151,12 @@ pub fn load(exe_path: &Path) -> Result<EmbeddedConfig, ConfigError> {
 			}
 	}
 	else if cfg!(target_os = "windows") {
+		if let Some(path) = win_sidecar_config_path(exe_path)
+			&& path.exists() {
+				let json = std::fs::read_to_string(&path).map_err(ConfigError::Io)?;
+				return parse(&json);
+			}
+		// 旧形式（末尾連結）
 		let bytes = std::fs::read(exe_path).map_err(ConfigError::Io)?;
 		if let Some(json) = footer::extract_trailing_json(&bytes) {
 			return parse(&json);
@@ -176,6 +194,13 @@ mod tests {
 		let exe = Path::new("/Applications/Shelf.app/Contents/MacOS/Shelf");
 		let path = mac_resource_config_path(exe).unwrap();
 		assert_eq!(path, PathBuf::from("/Applications/Shelf.app/Contents/Resources/shelf-config.json"));
+	}
+
+	#[test]
+	fn win_sidecar_config_path_sits_next_to_the_exe_with_the_same_stem() {
+		let exe = Path::new("games").join("Foo Launcher.exe");
+		let path = win_sidecar_config_path(&exe).unwrap();
+		assert_eq!(path, Path::new("games").join("Foo Launcher.shelf-config.json"));
 	}
 
 	#[test]

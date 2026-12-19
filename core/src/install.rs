@@ -12,6 +12,7 @@
 // （download.rsの既存動作）に退避する。ハッシュ不一致は完全性の問題なので退避せず
 // エラーのまま止める（取得物を実行しないようにする）。
 
+use crate::i18n::{tr, Msg};
 use crate::{checksum, download, manifest::OsArtifact};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,10 +39,10 @@ pub enum InstallError {
 impl std::fmt::Display for InstallError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::Download(e) => write!(f, "取得に失敗: {e}"),
-			Self::Cancelled => write!(f, "キャンセルされた"),
+			Self::Download(e) => write!(f, "{}", tr(Msg::DownloadFailed, &[e])),
+			Self::Cancelled => write!(f, "{}", tr(Msg::Cancelled, &[])),
 			Self::ChecksumMismatch { expected, actual } =>
-				write!(f, "取得したファイルのハッシュが一致しない（期待: {expected}, 実際: {actual}）"),
+				write!(f, "{}", tr(Msg::HashMismatch, &[expected, actual])),
 		}
 	}
 }
@@ -53,14 +54,14 @@ fn hdiutil_attach(dmg_path: &Path) -> io::Result<(String, PathBuf)> {
 		.arg(dmg_path)
 		.output()?;
 	if !output.status.success() {
-		return Err(io::Error::other(format!("hdiutil attach が失敗した: {}", String::from_utf8_lossy(&output.stderr))));
+		return Err(io::Error::other(tr(Msg::HdiutilAttachFailed, &[&String::from_utf8_lossy(&output.stderr)])));
 	}
 	let text = String::from_utf8_lossy(&output.stdout);
 	let mount_line = text.lines().rev().find(|l| l.contains('\t') && l.contains("/Volumes/"))
-		.ok_or_else(|| io::Error::other("マウントポイントの行が見つからない"))?;
+		.ok_or_else(|| io::Error::other(tr(Msg::MountLineNotFound, &[])))?;
 	let mut fields = mount_line.split('\t').map(str::trim).filter(|s| !s.is_empty());
-	let device = fields.next().ok_or_else(|| io::Error::other("デバイスノードが見つからない"))?.to_string();
-	let mount_point = fields.next_back().ok_or_else(|| io::Error::other("マウントポイントが見つからない"))?.to_string();
+	let device = fields.next().ok_or_else(|| io::Error::other(tr(Msg::DeviceNodeNotFound, &[])))?.to_string();
+	let mount_point = fields.next_back().ok_or_else(|| io::Error::other(tr(Msg::MountPointNotFound, &[])))?.to_string();
 	Ok((device, PathBuf::from(mount_point)))
 }
 
@@ -77,7 +78,7 @@ fn find_app_bundle(dir: &Path) -> io::Result<PathBuf> {
 			return Ok(path);
 		}
 	}
-	Err(io::Error::other("dmg内に.appが見つからない"))
+	Err(io::Error::other(tr(Msg::AppNotInDmg, &[])))
 }
 
 #[cfg(target_os = "macos")]
@@ -96,7 +97,7 @@ fn mac_swap_install(mounted_app: &Path, app_name: &str, apps_dir: &Path) -> io::
 		if had_old_install {
 			let _ = std::fs::rename(&old, &dest);	// 失敗したら退避した旧版を戻す
 		}
-		return Err(io::Error::other("ditto によるコピーに失敗した"));
+		return Err(io::Error::other(tr(Msg::DittoFailed, &[])));
 	}
 
 	let _ = std::fs::remove_dir_all(&old);
@@ -147,26 +148,26 @@ fn install_auto(downloaded_path: &Path, _app_name: &str, _apps_dir: &Path) -> io
 	unsafe {
 		ShellExecuteExW(&mut info).map_err(|e| {
 			// ユーザーがUACダイアログを拒否した場合はERROR_CANCELLED(1223)になる
-			io::Error::other(format!("インストーラーの起動に失敗した（昇格を拒否した可能性）: {e}"))
+			io::Error::other(tr(Msg::InstallerLaunchFailed, &[&e]))
 		})?;
 
 		if info.hProcess.is_invalid() {
-			return Err(io::Error::other("インストーラーのプロセスハンドルを取得できなかった"));
+			return Err(io::Error::other(tr(Msg::ProcessHandleFailed, &[])));
 		}
 		WaitForSingleObject(info.hProcess, INFINITE);
 		let mut exit_code = 0u32;
 		let result = GetExitCodeProcess(info.hProcess, &mut exit_code);
 		let _ = CloseHandle(info.hProcess);
-		result.map_err(|e| io::Error::other(format!("終了コードの取得に失敗した: {e}")))?;
+		result.map_err(|e| io::Error::other(tr(Msg::ExitCodeFailed, &[&e])))?;
 
 		if exit_code == 0 { Ok(()) }
-		else { Err(io::Error::other(format!("インストーラーが失敗した（終了コード: {exit_code}）"))) }
+		else { Err(io::Error::other(tr(Msg::InstallerFailed, &[&exit_code]))) }
 	}
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn install_auto(_downloaded_path: &Path, _app_name: &str, _apps_dir: &Path) -> io::Result<()> {
-	Err(io::Error::other("対象外プラットフォーム"))
+	Err(io::Error::other(tr(Msg::UnsupportedPlatform, &[])))
 }
 
 /// `dest_dir` は取得先（一時ディレクトリ）。`app_name` はmacのインストール先
@@ -178,7 +179,7 @@ pub fn install_update(artifact: &OsArtifact, app_name: &str, dest_dir: &Path, ap
 		.map_err(|e| if download::is_cancelled(&e) { InstallError::Cancelled } else { InstallError::Download(e.to_string()) })?;
 
 	let actual = checksum::file_checksum(&path)
-		.map_err(|e| InstallError::Download(format!("検証用ハッシュの計算に失敗: {e}")))?;
+		.map_err(|e| InstallError::Download(tr(Msg::HashComputeFailed, &[&e])))?;
 	if !actual.eq_ignore_ascii_case(&artifact.sha256) {
 		return Err(InstallError::ChecksumMismatch { expected: artifact.sha256.clone(), actual });
 	}

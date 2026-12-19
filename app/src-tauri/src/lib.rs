@@ -2,6 +2,7 @@
 // Tauriコマンドへの薄い配線と、状態管理・イベント通知だけを担う（Lockstepと同じ作り）。
 
 use serde::Serialize;
+use shelf_core::i18n::{self, tr, Msg};
 use shelf_core::{checksum, config, detect, download, inspect, install, launch, manifest, self_update, status, version};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,10 +223,10 @@ async fn refresh(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<()
 #[tauri::command]
 fn launch_app(app: AppHandle, state: tauri::State<'_, AppState>, app_id: String) -> Result<(), String> {
 	let entry = state.config.apps.iter().find(|a| a.app_id == app_id)
-		.ok_or_else(|| "不明なアプリIDです".to_string())?;
+		.ok_or_else(|| tr(Msg::UnknownAppId, &[]))?;
 	let platform = detect::host_platform();
 	let install_path = detect::find_installed_app(entry.install_dir_name(platform), platform, &mac_apps_dir(), &win_dirs())
-		.ok_or_else(|| "インストールが見つかりません".to_string())?;
+		.ok_or_else(|| tr(Msg::NotInstalled, &[]))?;
 
 	launch::launch_installed_app(&install_path, platform, &entry.app_name)
 		.map_err(|e| e.to_string())?;
@@ -239,15 +240,15 @@ fn launch_app(app: AppHandle, state: tauri::State<'_, AppState>, app_id: String)
 #[tauri::command]
 async fn install_update(app: AppHandle, state: tauri::State<'_, AppState>, app_id: String) -> Result<String, String> {
 	let entry = state.config.apps.iter().find(|a| a.app_id == app_id)
-		.ok_or_else(|| "不明なアプリIDです".to_string())?
+		.ok_or_else(|| tr(Msg::UnknownAppId, &[]))?
 		.clone();
 	let manifest = state.manifest.lock().unwrap().clone()
-		.ok_or_else(|| "マニフェストが未取得です".to_string())?;
+		.ok_or_else(|| tr(Msg::NoManifest, &[]))?;
 	let manifest_app = manifest.app(&entry.app_id)
-		.ok_or_else(|| "マニフェストにこのアプリの情報がありません".to_string())?;
+		.ok_or_else(|| tr(Msg::NoAppInManifest, &[]))?;
 	let platform = detect::host_platform();
 	let artifact = manifest_app.for_platform(platform)
-		.ok_or_else(|| "このOS向けの配布情報がありません".to_string())?
+		.ok_or_else(|| tr(Msg::NoOsDist, &[]))?
 		.clone();
 
 	let dest_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("downloads");
@@ -314,7 +315,7 @@ fn cancel_download(state: tauri::State<'_, AppState>, app_id: String) {
 async fn pick_legacy_installer(app: tauri::AppHandle, state: tauri::State<'_, AppState>, app_id: String) -> Result<String, String> {
 	let (app_name, checksums) = {
 		let entry = state.config.apps.iter().find(|a| a.app_id == app_id)
-			.ok_or_else(|| "不明なアプリIDです".to_string())?;
+			.ok_or_else(|| tr(Msg::UnknownAppId, &[]))?;
 		(entry.app_name.clone(), entry.checksum_installer.clone())
 	};
 
@@ -323,8 +324,8 @@ async fn pick_legacy_installer(app: tauri::AppHandle, state: tauri::State<'_, Ap
 	let ext = if cfg!(target_os = "macos") { "dmg" } else { "exe" };
 	let (tx, rx) = std::sync::mpsc::channel();
 	app.dialog().file()
-		.set_title(format!("{app_name} の旧バージョンのインストーラー（.{ext}）を選択してください"))
-		.add_filter("インストーラー", &[ext])
+		.set_title(tr(Msg::PickInstallerTitle, &[&app_name, &ext]))
+		.add_filter(tr(Msg::InstallerFilter, &[]), &[ext])
 		.pick_file(move |result| { let _ = tx.send(result); });
 	let Some(file) = rx.recv().ok().flatten() else {
 		return Ok("cancelled".to_string());
@@ -370,6 +371,37 @@ fn open_download_folder(app: AppHandle) -> Result<(), String> {
 	download::open_url(&dir.to_string_lossy()).map_err(|e| e.to_string())
 }
 
+/// 表示言語の記録先。画面が決めた言語を、設定を読む前に出るダイアログ（起動の失敗など）のために残す
+fn language_file(app: &AppHandle) -> Option<PathBuf> {
+	app.path().app_config_dir().ok().map(|d| d.join("language"))
+}
+
+/// 起動時の言語。前回に画面が決めた言語があればそれ、なければ環境変数（LC_ALL・LC_MESSAGES・LANGUAGE・LANG）、
+/// どれも対応外なら英語。画面が始まると、画面側が OS の言語（または利用者の選択）で上書きする（`set_language`）
+fn init_language(app: &AppHandle) {
+	let saved = language_file(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|c| i18n::Lang::from_code(c.trim()));
+	let lang = saved.unwrap_or_else(|| {
+		let tags: Vec<String> = ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"].iter()
+			.filter_map(|k| std::env::var(k).ok())
+			.flat_map(|v| v.split(':').map(str::to_string).collect::<Vec<_>>())
+			.collect();
+		i18n::Lang::detect(&tags)
+	});
+	i18n::set_current(lang);
+}
+
+/// 画面が決めた表示言語を、Rust 側のメッセージにも反映して記録する。コードは app/ui/i18n と同じ
+#[tauri::command]
+fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
+	let l = i18n::Lang::from_code(&lang).ok_or_else(|| format!("unknown language: {lang}"))?;
+	i18n::set_current(l);
+	if let Some(path) = language_file(&app) {
+		if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+		let _ = std::fs::write(path, l.code());	// 記録できなくても、表示には影響しない
+	}
+	Ok(())
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
 	download::open_url(&url).map_err(|e| e.to_string())
@@ -380,16 +412,15 @@ pub fn run() {
 		.plugin(tauri_plugin_dialog::init())
 		.setup(|app| {
 			let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+			init_language(app.handle());
 			let config = match config::load(&exe_path) {
 				Ok(c) => c,
 				Err(e) => {
 					// 設定を埋め込む前のスタブを直接開いた場合など。panicで落とさず理由を示して終了する
 					let handle = app.handle().clone();
 					for w in app.webview_windows().values() { let _ = w.hide(); }
-					app.dialog().message(format!(
-						"このランチャーには設定が埋め込まれていません（{e}）。\n\
-						 生成ツール（gen）で作った配布物を使ってください。"))
-						.title("ランチャー")
+					app.dialog().message(tr(Msg::ConfigDialog, &[&e]))
+						.title(tr(Msg::DialogTitle, &[]))
 						.kind(tauri_plugin_dialog::MessageDialogKind::Error)
 						.show(move |_| handle.exit(1));
 					return Ok(());
@@ -414,6 +445,7 @@ pub fn run() {
 			launcher_self_update,
 			open_url,
 			open_download_folder,
+			set_language,
 		])
 		.run(tauri::generate_context!())
 		.expect("error while running tauri application");
