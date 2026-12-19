@@ -51,6 +51,7 @@ Win 側セッションへ依頼する。mac で手元ビルドするときの Wi
 - 対応言語を足すときは、`i18n.js` の `I18N_LANGS`、`index.html` の script、`core/src/i18n.rs` の `Lang`、`docs/i18n-glossary.md`、`player-manual.<言語>.md`（全ページ先頭の言語リンクの行も）を合わせる。
 - 母語話者の確認用の対訳表は `docs/translation-review/<言語>.csv`。**辞書（画面・`core/src/i18n.rs`）を直したら `bun run review:csv` で作り直す**（手で直さない）。訳の誤りは issue / PR で受け付ける（有償の校正や外部サービスは使わない方針）。
 - 生成ツール（`gen/`）の画面は、日本語だけ（多言語化の対象外）。
+- OS が出すダイアログのボタン（「OK」など）は、選んだ言語にならず、OS の言語で出る（OS 任せ。受け容れた制約）。
 - `README.md` は、日本語（上）と English（下の `#english`）を 1 つのファイルに持つ。**どちらかを直したら、もう一方も直す**。
 
 ## 開発で踏みやすい点
@@ -63,6 +64,7 @@ Win 側セッションへ依頼する。mac で手元ビルドするときの Wi
   Claude Code のシェルはこの変数を継承している。`launch.rs`・`download.rs` は子プロセスから除去済み。手動検証時は
   `env -u ELECTRON_RUN_AS_NODE` を付ける。
 - **`SHELF_CONFIG`・`SHELF_MAC_APPS_DIR`・`SHELF_WIN_DIRS`** で、実機の `/Applications` 等を汚さずに動作確認できる（`dev-fixtures/`・`gen_dev_fixtures`）。
+- **Windows で `cargo build` が `os error 5`（アクセス拒否）で止まるときは、Avast の自動サンドボックスが `build-script-build.exe` を保留している**。Win の `target\` を Avast の例外に登録して解消した。
 - **署名鍵を失うと既配布のランチャーが全て検証できなくなる**。`~/.shelf-gen/signing-key.json` を手元でバックアップする。
 - **マニュアルの URL（`docs/player-manual.md`）は、配布済みランチャーに埋め込まれる**。ファイルの場所・名前を変えない。
 - Windows: 2 枚目の WebView2 を同期生成するとデッドロックする。別ウィンドウ機能を足すときは `#[cfg(windows)]` で無効化し、ネイティブ実装に置き換える。
