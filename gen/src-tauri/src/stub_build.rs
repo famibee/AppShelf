@@ -196,19 +196,47 @@ pub fn find_win_stub(stubs: &Path) -> Option<PathBuf> {
 	if candidate.is_file() { Some(candidate) } else { None }
 }
 
-/// Winのstub exeの末尾に設定JSONを連結する（shelf_core::footer参照）
-pub fn stamp_win_exe(stub_exe: &Path, config_json: &str, out_exe: &Path, icon_png: Option<&Path>) -> io::Result<()> {
-	let mut stub_bytes = std::fs::read(stub_exe)?;
-	if let Some(png) = icon_png {
-		// リソース（アイコン）の書き換えは、フッターを付ける前のexeに対して行う
-		// （PEとして解釈できる状態でないと書き換えられない）
-		stub_bytes = replace_win_icon(&stub_bytes, png)?;
-	}
-	let stamped = shelf_core::footer::append_footer(&stub_bytes, config_json);
+/// Win の配布物の出力。署名済みの共通 exe を書き換えずに済むよう、設定は別ファイルにする
+/// （ランチャーは、exe と同じ名前の `<名前>.shelf-config.json` を隣から読む。shelf_core::config 参照）。
+/// - exe: スタブをそのままコピーする（バイト列は共通。署名は保たれる）。
+///   ただし `icon_png` を指定したときだけ、exe のアイコンを書き換える（**署名は無効になる**）。
+/// - 設定ファイル: `out_exe` と同じフォルダに、`<out_exe の名前>.shelf-config.json`
+/// 戻り値は、設定ファイルのパス
+pub fn write_win_package(stub_exe: &Path, config_json: &str, out_exe: &Path, icon_png: Option<&Path>) -> io::Result<PathBuf> {
 	if let Some(parent) = out_exe.parent() {
 		std::fs::create_dir_all(parent)?;
 	}
-	std::fs::write(out_exe, stamped)
+	match icon_png {
+		Some(png) => {
+			let stub_bytes = std::fs::read(stub_exe)?;
+			std::fs::write(out_exe, replace_win_icon(&stub_bytes, png)?)?;
+		}
+		None => { std::fs::copy(stub_exe, out_exe)?; }
+	}
+	let config_path = shelf_core::config::win_sidecar_config_path(out_exe)
+		.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "exe のファイル名から設定ファイル名を決められない"))?;
+	std::fs::write(&config_path, config_json)?;
+	Ok(config_path)
+}
+
+/// exe と設定ファイルを、zip にまとめる。OS 標準の tar（bsdtar。mac・Windows 10 1803 以降にある）を絶対パスで呼ぶ。
+/// zip の中身はファイルだけで、フォルダは作らない（展開した場所に、2 つが並ぶ）
+pub fn zip_win_package(out_exe: &Path, config_path: &Path, out_zip: &Path) -> io::Result<()> {
+	let dir = out_exe.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "出力先のフォルダがない"))?;
+	let name = |p: &Path| p.file_name().map(|n| n.to_os_string())
+		.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ファイル名がない"));
+	let _ = std::fs::remove_file(out_zip);
+	let tar = if cfg!(windows) { r"C:\Windows\System32\tar.exe" } else { "/usr/bin/tar" };
+	let output = Command::new(tar)
+		.env("COPYFILE_DISABLE", "1")	// mac で、`._` の付随ファイルを zip に入れない
+		.arg("--format").arg("zip").arg("-c").arg("-f").arg(out_zip)
+		.arg("-C").arg(dir).arg(name(out_exe)?).arg(name(config_path)?)
+		.output()?;
+	if !output.status.success() {
+		let _ = std::fs::remove_file(out_zip);
+		return Err(io::Error::other(format!("tar による zip の作成に失敗: {}", String::from_utf8_lossy(&output.stderr).trim())));
+	}
+	Ok(())
 }
 
 /// exeのメインアイコンをPNG画像で差し替えたバイト列を返す（editpe。PNGは標準サイズへ縮小される）。
@@ -233,7 +261,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn stamp_win_exe_writes_a_file_whose_footer_round_trips() {
+	fn write_win_package_copies_the_stub_untouched_and_writes_the_sidecar_config() {
 		let dir = std::env::temp_dir().join(format!("shelf_gen_test_stub_build_{}", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let stub_path = dir.join("stub.exe");
@@ -241,10 +269,25 @@ mod tests {
 		let out_path = dir.join("out.exe");
 
 		let config_json = r#"{"schema":1,"apps":[]}"#;
-		stamp_win_exe(&stub_path, config_json, &out_path, None).unwrap();
+		let config_path = write_win_package(&stub_path, config_json, &out_path, None).unwrap();
 
-		let out_bytes = std::fs::read(&out_path).unwrap();
-		assert_eq!(shelf_core::footer::extract_trailing_json(&out_bytes).as_deref(), Some(config_json));
+		assert_eq!(std::fs::read(&out_path).unwrap(), b"fake-stub-bytes");	// 署名を保つため、バイト列は同じ
+		assert_eq!(config_path, dir.join("out.shelf-config.json"));
+		assert_eq!(std::fs::read_to_string(&config_path).unwrap(), config_json);
+
+		// zip: exe と設定ファイルが、フォルダなしで入る
+		let zip_path = dir.join("out.zip");
+		zip_win_package(&out_path, &config_path, &zip_path).unwrap();
+		let unpack = dir.join("unpack");
+		std::fs::create_dir_all(&unpack).unwrap();
+		let tar = if cfg!(windows) { r"C:\Windows\System32\tar.exe" } else { "/usr/bin/tar" };
+		let status = Command::new(tar).arg("-x").arg("-f").arg(&zip_path).arg("-C").arg(&unpack).status().unwrap();
+		assert!(status.success());
+		let mut names: Vec<String> = std::fs::read_dir(&unpack).unwrap()
+			.map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+		names.sort();
+		assert_eq!(names, vec!["out.exe".to_string(), "out.shelf-config.json".to_string()]);
+		assert_eq!(std::fs::read(unpack.join("out.exe")).unwrap(), b"fake-stub-bytes");
 
 		std::fs::remove_dir_all(&dir).unwrap();
 	}
@@ -340,13 +383,10 @@ mod tests {
 		let image = editpe::Image::parse(after.clone()).expect("差し替え後のexeを再解析できない");
 		assert!(image.resource_directory().is_some());
 		assert_ne!(before, after);
-		// フッター付与後も設定が読み戻せる（PE本体の後ろに付く方式との両立）
-		let stamped = shelf_core::footer::append_footer(&after, r#"{"schema":1}"#);
-		assert_eq!(shelf_core::footer::extract_trailing_json(&stamped).as_deref(), Some(r#"{"schema":1}"#));
 	}
 
-	/// Win実機確認用のサンプルexeを作る（アイコン差し替え＋実設定の埋め込み）。
-	/// `SHELF_TEST_OUT=<出力exe> SHELF_TEST_CONFIG_EXE=<生成済みランチャーexe> cargo test -p shelf_gen -- --ignored make_win_icon_sample`
+	/// Win実機確認用のサンプルを作る（アイコン差し替え＋実設定。設定は隣の別ファイル）。
+	/// `SHELF_TEST_OUT=<出力exe> SHELF_TEST_CONFIG_EXE=<生成済みの旧形式ランチャーexe> cargo test -p shelf_gen -- --ignored make_win_icon_sample`
 	#[test]
 	#[ignore]
 	fn make_win_icon_sample() {
@@ -354,6 +394,6 @@ mod tests {
 		let cfg_exe = std::env::var("SHELF_TEST_CONFIG_EXE").expect("SHELF_TEST_CONFIG_EXE");
 		let json = shelf_core::footer::extract_trailing_json(&std::fs::read(cfg_exe).unwrap()).expect("設定が埋め込まれていない");
 		let stub = find_win_stub(&dev_stubs()).expect("Win stubが無い");
-		stamp_win_exe(&stub, &json, Path::new(&out), Some(&icon_fixture())).expect("生成に失敗");
+		write_win_package(&stub, &json, Path::new(&out), Some(&icon_fixture())).expect("生成に失敗");
 	}
 }

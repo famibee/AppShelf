@@ -338,6 +338,10 @@ struct GenerateResult {
 	mac_dmg_path: Option<String>,
 	mac_skipped_reason: Option<String>,
 	win_exe_path: Option<String>,
+	/// exe と同じ名前の設定ファイル（`<名前>.shelf-config.json`）
+	win_config_path: Option<String>,
+	/// exe と設定ファイルをまとめた zip（プレイヤーへ配るのはこれ）
+	win_zip_path: Option<String>,
 	win_skipped_reason: Option<String>,
 	manifest_json: String,
 	manifest_signature_b64: String,
@@ -446,13 +450,17 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 		(None, Some("mac向けの配布物（dmg）は、mac の生成ツールでだけ作れます".to_string()))
 	};
 
-	let (win_exe_path, win_skipped_reason) = match stub_build::find_win_stub(stubs) {
+	// Win: 共通の exe（無加工）と、別ファイルの設定、その 2 つをまとめた zip
+	let (win_exe_path, win_config_path, win_zip_path, win_skipped_reason) = match stub_build::find_win_stub(stubs) {
 		Some(stub_exe) => {
 			let out_exe = output_dir.join(format!("{file_stem}.exe"));
-			stub_build::stamp_win_exe(&stub_exe, &config_json, &out_exe, icon_path.as_deref()).map_err(|e| e.to_string())?;
-			(Some(out_exe.to_string_lossy().to_string()), None)
+			let config_path = stub_build::write_win_package(&stub_exe, &config_json, &out_exe, icon_path.as_deref()).map_err(|e| e.to_string())?;
+			let out_zip = output_dir.join(format!("{file_stem}-win.zip"));
+			stub_build::zip_win_package(&out_exe, &config_path, &out_zip).map_err(|e| e.to_string())?;
+			let s = |p: &Path| p.to_string_lossy().to_string();
+			(Some(s(&out_exe)), Some(s(&config_path)), Some(s(&out_zip)), None)
 		}
-		None => (None, Some("win向けのランチャー本体が、この生成ツールに同梱されていません".to_string())),
+		None => (None, None, None, Some("win向けのランチャー本体が、この生成ツールに同梱されていません".to_string())),
 	};
 
 	// 自己更新用の更新ファイル（配布物のファイル名・sha256を、マニフェストと同じ鍵で署名する）。
@@ -473,6 +481,7 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 			version: launcher_version.clone(),
 			mac: asset(&mac_dmg_path)?,
 			win: asset(&win_exe_path)?,
+			win_config: asset(&win_config_path)?,
 		};
 		let body = serde_json::to_string(&info).map_err(|e| e.to_string())?;
 		let sig = shelf_core::manifest::sign_body(&key_info.signing_key, body.as_bytes());
@@ -487,6 +496,8 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 		mac_dmg_path,
 		mac_skipped_reason,
 		win_exe_path,
+		win_config_path,
+		win_zip_path,
 		win_skipped_reason,
 		manifest_json,
 		manifest_signature_b64,
