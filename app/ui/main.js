@@ -295,8 +295,10 @@ function applyCard(node, card) {
 	const progress = node.querySelector('.cardProgress');
 	const progressText = node.querySelector('.progressText');
 	const queued = waiting.has(card.appId);
-	if (updating && (queued || progress.hidden || progressText.textContent === t('prog.queued'))) {
+	if (updating && (queued || progress.hidden || progress.dataset.queued === '1')) {
 		progressText.textContent = queued ? t('prog.queued') : t('prog.preparing');
+		// 順番待ちかどうかは、表示した文字でなく印で覚える（言語を切り替えると文字が変わるため）
+		progress.dataset.queued = queued ? '1' : '';
 		node.querySelector('progress').removeAttribute('value');
 		node.querySelector('.btnCancel').hidden = false;
 	}
@@ -410,6 +412,8 @@ async function loadInitialView() {
 	}
 	catch (e) {
 		$('emptyNotice').hidden = false;
+		// 失敗の理由を出すので、言語を切り替えても定型文に書き換えられないよう data-i18n を外す
+		$('emptyNotice').removeAttribute('data-i18n');
 		$('emptyNotice').textContent = t('msg.initFailed', {e});
 		return;
 	}

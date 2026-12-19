@@ -244,16 +244,32 @@ pub fn tr(msg: Msg, args: &[&dyn std::fmt::Display]) -> String {
 pub fn tr_in(lang: Lang, msg: Msg, args: &[&dyn std::fmt::Display]) -> String {
 	let row = table(msg);
 	let template = [row[lang.idx()], row[Lang::En.idx()], row[Lang::Ja.idx()]].into_iter().find(|s| !s.is_empty()).unwrap_or("");
-	let mut out = template.to_string();
-	for (i, a) in args.iter().enumerate() {
-		out = out.replace(&format!("{{{i}}}"), &a.to_string());
+	// 1 回の走査で置き換える（引数の文字に `{1}` があっても、あとの引数で書き換えられないように）
+	let mut out = String::with_capacity(template.len());
+	let mut rest = template;
+	while let Some(start) = rest.find('{') {
+		out.push_str(&rest[..start]);
+		let tail = &rest[start..];
+		let arg = tail.find('}').and_then(|end| tail[1..end].parse::<usize>().ok().and_then(|i| args.get(i)).map(|a| (end, a)));
+		match arg {
+			Some((end, a)) => { out.push_str(&a.to_string()); rest = &tail[end + 1..]; }
+			None => { out.push('{'); rest = &tail[1..]; }
+		}
 	}
+	out.push_str(rest);
 	out
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn tr_in_substitutes_in_one_pass() {
+		// 前の引数に `{1}` が入っていても、あとの引数で書き換えられない
+		let s = tr_in(Lang::En, Msg::HashMismatch, &[&"{1}", &"actual"]);
+		assert_eq!(s, "The downloaded file's hash does not match (expected: {1}, actual: actual)");
+	}
 
 	#[test]
 	fn from_tag_maps_os_language_tags() {
