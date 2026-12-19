@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.0](https://github.com/famibee/AppShelf/compare/0.3.0...0.4.0) (2026-12-19)
+
+
+### Features
+
+* **app:** ランチャーの版を、タイトルバーと見出しの横に表示する ([356c277](https://github.com/famibee/AppShelf/commit/356c2771ec2a8f2339540b6599ceecaddb3b1251))
+* **core:** 旧版（Adobe AIR 製）の購入確認と新版の入手案内を追加（開発中・動作確認前） ([59a94a6](https://github.com/famibee/AppShelf/commit/59a94a61ce5e3700b1f2d3b777b893059f8c8de4))
+* **gen:** Windows の設定を exe の外へ別置きし、zip で配布 ([8b9e2ee](https://github.com/famibee/AppShelf/commit/8b9e2ee6cfec9b9d7ee8cffa517f29cf32f7abd4))
+* **i18n:** ランチャーの画面とメッセージを10言語に対応 ([9abe221](https://github.com/famibee/AppShelf/commit/9abe22177a7870e76e96b41ddf5dd0ae2d9f7fda))
+* **launcher:** ランチャーの画面・メッセージ・マニュアルを 10 言語に対応 ([18e5783](https://github.com/famibee/AppShelf/commit/18e578377b7e9f3496a6e73c3a9a143bffb89623))
+
+
+### Bug Fixes
+
+* **core:** 旧版（AIR 製）の確認を、マニフェストが取れないときも表示し、レビュー指摘を反映（開発中） ([33a1788](https://github.com/famibee/AppShelf/commit/33a1788c075d5819082a6d0fd620d73e7d039717))
+* **core:** 旧版（AIR 製）の確認を、マニフェストが取れないときも表示し、レビュー指摘を反映（開発中） ([12c6f4f](https://github.com/famibee/AppShelf/commit/12c6f4fb019eb4b65794dfab60ef1371f8e95034))
+* **gen:** 「ランチャーの版」の入力欄を、生成ボタンの近くへ移す ([3ccbd82](https://github.com/famibee/AppShelf/commit/3ccbd823c79de418209cbbc95d0d9e4dc7d19e93))
+* **gen:** 生成ログを、リリースに添付するファイルの番号つき一覧にする ([9910bee](https://github.com/famibee/AppShelf/commit/9910bee35f4353498fc21492d3f13b95cbd45181))
+* **i18n:** 取得が始まったら順番待ちの印を外し、古い WebView でも動くよう hasOwn をやめる ([c623eec](https://github.com/famibee/AppShelf/commit/c623eecd40011059f720143d6ade8950ba14a5a3))
+* **i18n:** 引数の置き換えを1回の走査にし、順番待ちの判定とエラー文の上書きを直す ([0826d9a](https://github.com/famibee/AppShelf/commit/0826d9a0b25cf404c6a2e1794edceee305a0e775))
+
+
+### Performance Improvements
+
+* **gen:** 公開前のハッシュ確認を並列にし、開発ビルドでも SHA-256 を最適化する ([d350f0f](https://github.com/famibee/AppShelf/commit/d350f0f06eb8a6e8b5ef0f31ce3699235b1e87e7))
+
 ## [0.3.0](https://github.com/famibee/AppShelf/compare/0.2.4...0.3.0) (2026-12-18)
 
 
