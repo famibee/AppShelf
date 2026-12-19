@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/famibee/AppShelf/compare/0.4.0...0.4.1) (2026-12-19)
+
+
+### Performance Improvements
+
+* **ci:** リリースのビルドで、Rust の依存のビルドを使い回す ([1fd667b](https://github.com/famibee/AppShelf/commit/1fd667bbf7fe1035f81f65df0b0d9c33c23f1988))
+
 ## [0.4.0](https://github.com/famibee/AppShelf/compare/0.3.0...0.4.0) (2026-12-19)
 
 
