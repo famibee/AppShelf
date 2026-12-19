@@ -44,6 +44,7 @@ const STATUS_LABEL = {
 	updateAvailable: '更新あり',
 	noUpdateForOs: 'このOS向けの更新なし',
 	archMigration: '更新あり（移行）',
+	legacyOwned: 'AIRNovel製の旧版を確認',
 	notGenuine: '製品版を確認できません',
 	needsConfirmation: '確認が必要',
 	notInstalled: '',
@@ -56,6 +57,7 @@ const BADGE_CLASS = {
 	upToDate: 'badge-ok',
 	updateAvailable: 'badge-warn',
 	archMigration: 'badge-warn',
+	legacyOwned: 'badge-warn',
 	noUpdateForOs: 'badge-muted',
 	notGenuine: 'badge-error',
 	needsConfirmation: 'badge-error',
@@ -210,6 +212,11 @@ function renderVersion(versionEl, card) {
 	if (updatable && local && latest && local !== latest) {
 		versionEl.append(`${local} → `, el('span', latest, 'versionNew'));
 	}
+	else if (card.status === 'legacyOwned') {
+		// 旧版は別のアプリとして残る（上書きしない）。新版を入手できることを、版つきで見せる
+		if (card.legacyVersion) versionEl.append(`旧版 v${card.legacyVersion} → 新版 `);
+		if (latest) versionEl.append(el('span', latest, 'versionNew'));
+	}
 	else if (LOCAL_INSTALL_STATES.has(card.status) && local) {
 		versionEl.textContent = `v${local}`;
 	}
@@ -299,6 +306,9 @@ function applyCard(node, card) {
 	if (card.status === 'updateAvailable' || card.status === 'archMigration') {
 		actions.appendChild(makeButton('更新', () => updateCard(card.appId), 'btnPrimary'));
 	}
+	if (card.status === 'legacyOwned') {
+		if (card.hasArtifact) actions.appendChild(makeButton('新版を入手', () => updateCard(card.appId), 'btnPrimary'));
+	}
 	if (card.status === 'needsConfirmation') {
 		actions.appendChild(makeButton('当時のインストーラーを選ぶ', (e) => onPickLegacyInstallerClick(card, e.target), 'btnPrimary'));
 	}
@@ -323,7 +333,8 @@ function renderCard(card) {
 }
 
 function placeCard(card) {
-	const installed = LOCAL_INSTALL_STATES.has(card.status);
+	// 旧版を確認できた作品は、新版を入手できる案内なので、薄く表示する下段には置かない
+	const installed = LOCAL_INSTALL_STATES.has(card.status) || card.status === 'legacyOwned';
 	const container = installed ? $('installedCards') : $('notInstalledCards');
 
 	cards.set(card.appId, card);

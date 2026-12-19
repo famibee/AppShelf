@@ -28,16 +28,63 @@ impl From<io::Error> for ExtractError {
 	fn from(e: io::Error) -> Self { Self::Io(e) }
 }
 
+/// 取り出す対象。Electron 製は `app.asar`、AIR 製（AIRNovel 系）は `META-INF/AIR/hash`
+/// （購入者チェックの材料。shelf_core::air 参照）
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Target { Asar, AirHash, AirXml }
+
+impl Target {
+	fn find(self, dir: &Path) -> Option<PathBuf> {
+		match self {
+			Self::Asar => find_file_recursive(dir, |n| n == "app.asar"),
+			Self::AirHash => find_air_file(dir, "hash"),
+			Self::AirXml => find_air_file(dir, "application.xml"),
+		}
+	}
+	fn missing(self) -> &'static str {
+		match self { Self::Asar => "app.asar", Self::AirHash => "META-INF/AIR/hash", Self::AirXml => "META-INF/AIR/application.xml" }
+	}
+}
+
+/// `.../META-INF/AIR/<name>` という並びのファイルを再帰的に探す
+fn find_air_file(dir: &Path, name: &str) -> Option<PathBuf> {
+	for entry in std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()) {
+		let path = entry.path();
+		if path.is_dir() {
+			if let Some(found) = find_air_file(&path, name) { return Some(found); }
+		} else if path.file_name().and_then(|n| n.to_str()) == Some(name)
+			&& path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("AIR")
+			&& path.parent().and_then(|p| p.parent()).and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("META-INF") {
+			return Some(path);
+		}
+	}
+	None
+}
+
 /// dmg を読み取り専用マウントし、中の.appから Contents/Resources/app.asar を読んで返す。
 /// shelf_core::install.rs の hdiutil attach/detach パターンを踏襲（マウント先の探索・
 /// デバイスノードの取得方法が同じ）
 pub fn extract_app_asar_from_dmg(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
-	if cfg!(target_os = "macos") { extract_dmg_with_hdiutil(dmg_path) } else { extract_dmg_with_7z(dmg_path) }
+	extract_from_dmg(dmg_path, Target::Asar)
+}
+
+/// AIR 製アプリの dmg から `META-INF/AIR/hash` を読んで返す
+pub fn extract_air_hash_from_dmg(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+	extract_from_dmg(dmg_path, Target::AirHash)
+}
+
+/// AIR 製アプリの dmg から `META-INF/AIR/application.xml` を読んで返す（版と名前の表示用）
+pub fn extract_air_xml_from_dmg(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+	extract_from_dmg(dmg_path, Target::AirXml)
+}
+
+fn extract_from_dmg(dmg_path: &Path, target: Target) -> Result<Vec<u8>, ExtractError> {
+	if cfg!(target_os = "macos") { extract_dmg_with_hdiutil(dmg_path, target) } else { extract_dmg_with_7z(dmg_path, target) }
 }
 
 /// hdiutil の無いOS（Windows）向け。dmg の中身がファイルシステムのイメージ1個として
 /// 出てくる場合は、それをもう一度展開する
-fn extract_dmg_with_7z(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+fn extract_dmg_with_7z(dmg_path: &Path, target: Target) -> Result<Vec<u8>, ExtractError> {
 	let seven_z = require_7z()?;
 	let out_dir = temp_extract_dir();
 	std::fs::create_dir_all(&out_dir)?;
@@ -47,17 +94,17 @@ fn extract_dmg_with_7z(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 		// dmg 内の「Applications」へのリンクなどで、7-Zip が失敗扱いの終了コードを返すことがある。
 		// 目的の app.asar が取れていれば成功とする
 		let first = run_7z_extract(&seven_z, dmg_path, &stage1);
-		let mut found = find_file_recursive(&stage1, |n| n == "app.asar");
+		let mut found = target.find(&stage1);
 		if found.is_none()
 			&& let Some(image) = find_file_recursive(&stage1, |n| n.ends_with(".hfs") || n.ends_with(".apfs")) {
 				let stage2 = out_dir.join("stage2");
 				let second = run_7z_extract(&seven_z, &image, &stage2);
-				found = find_file_recursive(&stage2, |n| n == "app.asar");
+				found = target.find(&stage2);
 				if found.is_none() { second?; }
 			}
 		let Some(asar) = found else {
 			first?;
-			return Err(ExtractError::NotFound("dmgの展開結果にapp.asarが見つからない".to_string()));
+			return Err(ExtractError::NotFound(format!("dmgの展開結果に{}が見つからない", target.missing())));
 		};
 		std::fs::read(&asar).map_err(|e| ExtractError::NotFound(format!("{}: {e}", asar.display())))
 	})();
@@ -66,7 +113,7 @@ fn extract_dmg_with_7z(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 	result
 }
 
-fn extract_dmg_with_hdiutil(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
+fn extract_dmg_with_hdiutil(dmg_path: &Path, target: Target) -> Result<Vec<u8>, ExtractError> {
 	let output = Command::new("/usr/bin/hdiutil")
 		.args(["attach", "-nobrowse", "-readonly"])
 		.arg(dmg_path)
@@ -85,6 +132,11 @@ fn extract_dmg_with_hdiutil(dmg_path: &Path) -> Result<Vec<u8>, ExtractError> {
 
 	let result = (|| -> Result<Vec<u8>, ExtractError> {
 		let mount_point = mount_point.ok_or_else(|| ExtractError::NotFound("マウントポイントが見つからない".to_string()))?;
+		if target != Target::Asar {
+			// インストーラーの .app の中に、本体の .app が入れ子で入っている
+			let hash = target.find(&mount_point).ok_or_else(|| ExtractError::NotFound(format!("dmg内に{}が見つからない", target.missing())))?;
+			return std::fs::read(&hash).map_err(|e| ExtractError::NotFound(format!("{}: {e}", hash.display())));
+		}
 		let app_dir = std::fs::read_dir(&mount_point)?
 			.filter_map(|e| e.ok())
 			.map(|e| e.path())
@@ -219,6 +271,31 @@ pub fn extract_app_asar_from_nsis_exe(exe_path: &Path) -> Result<Vec<u8>, Extrac
 	result
 }
 
+/// AIR 製アプリの Windows 用インストーラー（.exe）は、実行ファイルの後ろに zip を連結した形
+/// （2026-12-19、ANBooks7.exe で確認。NSIS ではない）。7-Zip で `hash` という名前のファイルだけを
+/// 取り出し、`META-INF/AIR/hash` の位置にあるものを返す。
+/// `.air`（zip）または exe（zip 連結）から、`target` のファイルを取り出す
+pub fn extract_air_from_zip(exe_path: &Path, target: Target) -> Result<Vec<u8>, ExtractError> {
+	let want = match target { Target::AirXml => "application.xml", _ => "hash" };
+	let seven_z = require_7z()?;
+	let out_dir = temp_extract_dir();
+	std::fs::create_dir_all(&out_dir)?;
+	let result = (|| -> Result<Vec<u8>, ExtractError> {
+		let mut cmd = Command::new(&seven_z);
+		let output = hide_console(&mut cmd)
+			.arg("x").arg(exe_path).arg(format!("-o{}", out_dir.display())).arg("-y").arg("-r").arg(want)
+			.output()?;
+		let Some(hash) = target.find(&out_dir) else {
+			return Err(ExtractError::NotFound(format!(
+				"展開結果に{}が見つからない（7z: {}）", target.missing(), String::from_utf8_lossy(&output.stderr).trim(),
+			)));
+		};
+		std::fs::read(&hash).map_err(|e| ExtractError::NotFound(format!("{}: {e}", hash.display())))
+	})();
+	let _ = std::fs::remove_dir_all(&out_dir);
+	result
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -252,10 +329,30 @@ mod tests {
 			let made = Command::new("/usr/bin/hdiutil").args(["create", "-fs", fs, "-format", format, "-srcfolder"])
 				.arg(dir.join("src")).arg(&dmg).status().unwrap();
 			assert!(made.success());
-			let got = extract_dmg_with_7z(&dmg);
+			let got = extract_dmg_with_7z(&dmg, Target::Asar);
 			assert_eq!(got.map_err(|e| e.to_string()).as_deref(), Ok(&b"asar-bytes"[..]), "{fs} {format}");
 		}
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// AIR 製の実配布物での抽出確認（手動）。
+	/// `SHELF_TEST_AIR_DMG=<dmg> SHELF_TEST_AIR_EXE=<exe> cargo test -p shelf_gen -- --ignored --nocapture real_air`
+	#[test]
+	#[ignore]
+	fn real_air_installers_yield_hash() {
+		if let Ok(dmg) = std::env::var("SHELF_TEST_AIR_DMG") {
+			let h = extract_air_hash_from_dmg(Path::new(&dmg)).expect("dmg hash");
+			eprintln!("dmg: {} bytes, checksum {}", h.len(), shelf_core::checksum::checksum_hex(&h));
+			assert!(!h.is_empty());
+		}
+		if let Ok(exe) = std::env::var("SHELF_TEST_AIR_EXE") {
+			let h = extract_air_from_zip(Path::new(&exe), Target::AirHash).expect("exe hash");
+			eprintln!("exe: {} bytes, checksum {}", h.len(), shelf_core::checksum::checksum_hex(&h));
+			assert!(!h.is_empty());
+			let xml = extract_air_from_zip(Path::new(&exe), Target::AirXml).expect("application.xml");
+			let xml = String::from_utf8_lossy(&xml).trim_start_matches('\u{feff}').to_string();
+			eprintln!("version {:?}, filename {:?}", shelf_core::air::parse_version(&xml), shelf_core::air::parse_filename(&xml));
+		}
 	}
 
 	/// 実配布dmgでの抽出確認（手動）。

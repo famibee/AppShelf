@@ -13,6 +13,9 @@ pub enum CardStatus {
 	UpToDate,
 	/// 検出あり・版が古い
 	UpdateAvailable,
+	/// 新版は未インストールだが、旧版（AIR 製）が正規品と確認できた。新版を入手できる
+	/// （旧版は上書きしない）
+	LegacyOwned,
 	/// 検出あり・版は同じだがarchが一致しない（例：旧x64購入者にuniversal版への移行を促す）
 	ArchMigration,
 	/// 検出あり・マニフェスト上は新しい版があるが、このOS向けの配布物が無い
@@ -37,7 +40,7 @@ pub fn decide_status_for_os(
 ) -> CardStatus {
 	let status = decide_status(local, manifest_app, artifact.map(|a| a.arch.as_str()));
 	match (&status, artifact) {
-		(CardStatus::UpdateAvailable | CardStatus::ArchMigration, None) => CardStatus::NoUpdateForOs,
+		(CardStatus::UpdateAvailable | CardStatus::ArchMigration | CardStatus::LegacyOwned, None) => CardStatus::NoUpdateForOs,
 		_ => status,
 	}
 }
@@ -62,6 +65,7 @@ pub fn decide_status(
 
 	match local {
 		LocalState::NotInstalled => CardStatus::NotInstalled { event_only: app.event_only },
+		LocalState::LegacyOwned { .. } => CardStatus::LegacyOwned,
 		LocalState::NeedsConfirmation { .. } => unreachable!("上で処理済み"),
 		// 体験版等と確認された場合は版・archの突き合わせをしない（起動・購入案内のみ）
 		LocalState::NotGenuine { .. } => CardStatus::NotGenuine,
@@ -221,5 +225,16 @@ mod tests {
 	fn not_installed_without_artifact_is_unchanged() {
 		let app = app_with_version("2.0.0");
 		assert_eq!(decide_status_for_os(&LocalState::NotInstalled, Some(&app), None), CardStatus::NotInstalled { event_only: false });
+	}
+
+	#[test]
+	fn legacy_owned_offers_new_version_only_when_this_os_has_an_artifact() {
+		let app = app_with_version("2.0.0");
+		let local = LocalState::LegacyOwned { version: Some("1.06".to_string()) };
+		let artifact = OsArtifact { arch: "universal".into(), kind: "dmg".into(), sha256: String::new(), size: 0, url: String::new(), grant_url: None };
+		assert_eq!(decide_status_for_os(&local, Some(&app), Some(&artifact)), CardStatus::LegacyOwned);
+		assert_eq!(decide_status_for_os(&local, Some(&app), None), CardStatus::NoUpdateForOs);
+		// マニフェストが取れないときは、新版の入手を案内できない
+		assert_eq!(decide_status(&local, None, None), CardStatus::ManifestError { locally_installed: false });
 	}
 }

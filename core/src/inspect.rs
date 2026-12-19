@@ -3,7 +3,7 @@
 // ダウンロード・インストーラー選択ダイアログ（②フォールバックの実行そのもの）は
 // ここには含めない（UI側がボタン押下に応じて別途呼ぶ）。
 
-use crate::{asar, checksum, config::AppEntry, detect};
+use crate::{air, asar, checksum, config::{AppEntry, LegacyEntry}, detect};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,9 @@ pub enum LocalState {
 	/// インストール自体は検出でき、setting.snも読めたが、既知のチェックサムと一致しない
 	/// （体験版・改変等。「製品版を確認できません」。起動自体は妨げない）
 	NotGenuine { checksum: String, arch: Option<detect::Arch>, version: Option<String> },
+	/// 新版は入っていないが、旧版（Adobe AIR 製）が正規品と確認できた。購入の証拠として、
+	/// 新版の入手を案内する（旧版は上書きしない。別のアプリとして入れる）
+	LegacyOwned { version: Option<String> },
 	/// setting.sn自体が読めなかった（asarが無い・想定外の構成等）。インストーラー本体
 	/// チェックサムによるフォールバック（②）が使える＝購入者に当時のインストーラーを
 	/// 選んでもらえば判定できる。版（package.json）は読めれば持つ（表示用）
@@ -31,6 +34,22 @@ fn read_installed_version(asar_path: &Path) -> Option<String> {
 }
 
 pub fn inspect_local(
+	entry: &AppEntry,
+	platform: detect::Platform,
+	mac_apps_dir: &Path,
+	win_dirs: &[PathBuf],
+) -> LocalState {
+	let local = inspect_current(entry, platform, mac_apps_dir, win_dirs);
+	// 新版が見つからないときだけ、旧版を見る（新版が入っていれば、旧版は関係ない）
+	if local == LocalState::NotInstalled
+		&& let Some(legacy) = &entry.legacy
+		&& let Some(state) = inspect_legacy(legacy, platform, mac_apps_dir, win_dirs) {
+		return state;
+	}
+	local
+}
+
+fn inspect_current(
 	entry: &AppEntry,
 	platform: detect::Platform,
 	mac_apps_dir: &Path,
@@ -70,6 +89,19 @@ pub fn inspect_local(
 	}
 }
 
+/// 旧 AIR 版の検査。`META-INF/AIR/hash` が、登録した旧版のチェックサムのどれかと一致したときだけ
+/// `LegacyOwned` にする（一致しない・読めない場合は None＝旧版なしと同じ扱い。購入の証拠にならない）。
+/// 版は application.xml から読む（表示用）。
+fn inspect_legacy(legacy: &LegacyEntry, platform: detect::Platform, mac_apps_dir: &Path, win_dirs: &[PathBuf]) -> Option<LocalState> {
+	let install_path = detect::find_installed_app(legacy.install_dir_name(platform), platform, mac_apps_dir, win_dirs)?;
+	let hash = std::fs::read(air::hash_path(&install_path, platform)?).ok()?;
+	if !checksum::matches_any_known_checksum(&hash, &legacy.checksum) { return None; }
+	let version = air::application_xml_path(&install_path, platform)
+		.and_then(|p| std::fs::read_to_string(p).ok())
+		.and_then(|xml| air::parse_version(xml.trim_start_matches('\u{feff}')));
+	Some(LocalState::LegacyOwned { version })
+}
+
 /// ②フォールバック：購入者に当時のインストーラー本体を選んでもらい、埋め込み済みの
 /// インストーラーチェックサム（複数の過去出荷分）のどれかと一致するか確かめる。
 /// サンプリング方式（checksum::sampled_file_checksum）を使う＝大きいインストーラーでも軽い。
@@ -90,6 +122,7 @@ mod tests {
 			setting_sn_file_name: "setting.sn".to_string(),
 			checksum_setting: checksum_setting.into_iter().map(String::from).collect(),
 			checksum_installer: checksum_installer.into_iter().map(String::from).collect(),
+			legacy: None,
 		}
 	}
 
@@ -97,6 +130,52 @@ mod tests {
 		let resources = root.join(format!("{app_name}.app")).join("Contents/Resources");
 		fs::create_dir_all(&resources).unwrap();
 		fs::write(resources.join("app.asar"), asar_bytes).unwrap();
+	}
+
+	fn setup_legacy_air(root: &Path, name: &str, hash: &[u8], version_xml: &str) {
+		let air = root.join(format!("{name}.app/Contents/Resources/META-INF/AIR"));
+		fs::create_dir_all(&air).unwrap();
+		fs::write(air.join("application.xml"), version_xml).unwrap();
+		fs::write(air.join("hash"), hash).unwrap();
+	}
+
+	fn entry_with_legacy(app_name: &str, legacy_name: &str, legacy_checksums: Vec<String>) -> AppEntry {
+		let mut e = app_entry(app_name, vec!["unused"], vec![]);
+		e.legacy = Some(LegacyEntry { app_name: legacy_name.to_string(), win_install_dir_name: None, checksum: legacy_checksums });
+		e
+	}
+
+	#[test]
+	fn legacy_air_app_is_owned_when_hash_matches_and_new_app_is_absent() {
+		let dir = std::env::temp_dir().join(format!("shelf_inspect_test_legacy_{}", std::process::id()));
+		setup_legacy_air(&dir, "OldGame", b"\x01\x02\x03", "\u{feff}<application><versionNumber>1.06</versionNumber></application>");
+		let known = checksum::checksum_hex(b"\x01\x02\x03");
+
+		let owned = inspect_local(&entry_with_legacy("NewGame", "OldGame", vec![known]), detect::Platform::Mac, &dir, &[]);
+		assert_eq!(owned, LocalState::LegacyOwned { version: Some("1.06".into()) });
+		// hash が登録と違えば、購入の証拠にならない
+		let other = inspect_local(&entry_with_legacy("NewGame", "OldGame", vec!["dead".into()]), detect::Platform::Mac, &dir, &[]);
+		assert_eq!(other, LocalState::NotInstalled);
+		// 旧版の登録が無ければ、旧版は見ない
+		let none = inspect_local(&app_entry("NewGame", vec!["x"], vec![]), detect::Platform::Mac, &dir, &[]);
+		assert_eq!(none, LocalState::NotInstalled);
+		fs::remove_dir_all(&dir).unwrap();
+	}
+
+	#[test]
+	fn installed_new_app_wins_over_legacy() {
+		let dir = std::env::temp_dir().join(format!("shelf_inspect_test_legacy_new_{}", std::process::id()));
+		setup_legacy_air(&dir, "OldGame", b"\x01", "<application><version>1.0</version></application>");
+		let content = b"&const.experiment = false";
+		let header = format!(r#"{{"files":{{"setting.sn":{{"size":{},"offset":"0"}}}}}}"#, content.len());
+		setup_installed_app(&dir, "NewGame", &asar::build_fake_asar(&header, content));
+		let known = checksum::checksum_hex(content);
+		let mut e = entry_with_legacy("NewGame", "OldGame", vec![checksum::checksum_hex(b"\x01")]);
+		e.checksum_setting = vec![known.clone()];
+
+		let r = inspect_local(&e, detect::Platform::Mac, &dir, &[]);
+		assert_eq!(r, LocalState::Installed { checksum: known, arch: None, version: None });
+		fs::remove_dir_all(&dir).unwrap();
 	}
 
 	#[test]

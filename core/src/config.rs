@@ -36,6 +36,33 @@ pub struct AppEntry {
 	/// 選ばせて比較する）。空なら②は使えない
 	#[serde(default)]
 	pub checksum_installer: Vec<String>,
+	/// 旧版（Adobe AIR 製）。新版（本作品）とは別のアプリとして入っている旧版を、購入の証拠として
+	/// 検出するための情報。旧版は上書きしない。省略すれば旧版は見ない
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub legacy: Option<LegacyEntry>,
+}
+
+/// 旧 AIR 版の検出情報。検出は `META-INF/AIR/hash` のチェックサムで行う（air.rs 参照）
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyEntry {
+	/// 旧版のインストール先名（macの`{name}.app`の name）
+	pub app_name: String,
+	/// Windowsのインストール先フォルダ名。未指定なら app_name
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub win_install_dir_name: Option<String>,
+	/// 旧版の過去出荷分すべて（hash の sha256）。どれか1つと一致すればよい
+	#[serde(default)]
+	pub checksum: Vec<String>,
+}
+
+impl LegacyEntry {
+	pub fn install_dir_name(&self, platform: crate::detect::Platform) -> &str {
+		match (platform, &self.win_install_dir_name) {
+			(crate::detect::Platform::Windows, Some(n)) if !n.is_empty() => n,
+			_ => &self.app_name,
+		}
+	}
 }
 
 impl AppEntry {
@@ -173,7 +200,7 @@ mod tests {
 		use crate::detect::Platform;
 		let mut entry = AppEntry {
 			app_id: "a".into(), app_name: "サンプル作品".into(), win_install_dir_name: Some("sn_sample".into()),
-			setting_sn_file_name: "x.sn".into(), checksum_setting: vec![], checksum_installer: vec![],
+			setting_sn_file_name: "x.sn".into(), checksum_setting: vec![], checksum_installer: vec![], legacy: None,
 		};
 		assert_eq!(entry.install_dir_name(Platform::Windows), "sn_sample");
 		assert_eq!(entry.install_dir_name(Platform::Mac), "サンプル作品");	// macは常にappName
@@ -181,6 +208,21 @@ mod tests {
 		assert_eq!(entry.install_dir_name(Platform::Windows), "サンプル作品");
 		entry.win_install_dir_name = None;
 		assert_eq!(entry.install_dir_name(Platform::Windows), "サンプル作品");
+	}
+
+	#[test]
+	fn legacy_is_optional_and_roundtrips() {
+		let json = r#"{"schema":1,"launcherName":"t","manifestUrl":"u","manifestPublicKey":"k","manualUrl":"m",
+			"apps":[{"appId":"a","appName":"N","settingSnFileName":"x.sn","checksumSetting":[],"checksumInstaller":[],
+			"legacy":{"appName":"Old","checksum":["abc"]}}]}"#;
+		let cfg = parse(json).unwrap();
+		let legacy = cfg.apps[0].legacy.as_ref().unwrap();
+		assert_eq!((legacy.app_name.as_str(), legacy.checksum.as_slice()), ("Old", &["abc".to_string()][..]));
+		assert_eq!(legacy.install_dir_name(crate::detect::Platform::Windows), "Old");
+		let none = parse(r#"{"schema":1,"launcherName":"t","manifestUrl":"u","manifestPublicKey":"k","manualUrl":"m",
+			"apps":[{"appId":"a","appName":"N","settingSnFileName":"x.sn","checksumSetting":[],"checksumInstaller":[]}]}"#).unwrap();
+		assert!(none.apps[0].legacy.is_none());
+		assert!(!serde_json::to_string(&none).unwrap().contains("legacy"));
 	}
 
 	#[test]

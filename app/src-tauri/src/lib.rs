@@ -28,6 +28,8 @@ struct CardDto {
 	summary: String,
 	status: String,
 	installed_version: Option<String>,
+	/// 旧版（AIR 製）の版。新版は未インストールで、旧版だけが確認できたときだけ入る
+	legacy_version: Option<String>,
 	latest_version: Option<String>,
 	/// 最新の版が手元の版より新しい（どちらかが読めなければfalse）
 	latest_is_newer: bool,
@@ -98,6 +100,7 @@ fn status_label(status: &status::CardStatus) -> String {
 		status::CardStatus::UpToDate => "upToDate",
 		status::CardStatus::UpdateAvailable => "updateAvailable",
 		status::CardStatus::ArchMigration => "archMigration",
+		status::CardStatus::LegacyOwned => "legacyOwned",
 		status::CardStatus::NoUpdateForOs => "noUpdateForOs",
 		status::CardStatus::NotGenuine => "notGenuine",
 		status::CardStatus::NeedsConfirmation => "needsConfirmation",
@@ -123,6 +126,11 @@ fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>, f
 		_ => None,
 	};
 
+	let legacy_version = match &local {
+		inspect::LocalState::LegacyOwned { version } => version.clone(),
+		_ => None,
+	};
+
 	let latest_version = manifest_app.map(|a| a.latest.version.clone());
 	let latest_is_newer = matches!((&latest_version, &installed_version), (Some(l), Some(i)) if version::is_newer(l, i));
 
@@ -133,6 +141,7 @@ fn build_card(entry: &config::AppEntry, manifest: Option<&manifest::Manifest>, f
 		summary: manifest_app.map(|a| a.summary.clone()).unwrap_or_default(),
 		status: status_label(&card_status),
 		installed_version,
+		legacy_version,
 		latest_version,
 		latest_is_newer,
 		event_only: manifest_app.map(|a| a.event_only).unwrap_or(false),

@@ -5,6 +5,7 @@
 //! 旧実装（famibee/bluesnovel-vsce の sn_legacy_patch。コミット41c9c1b）からの移植を
 //! 多く含む。設計の経緯はそのコミットの `src/docs/legacy-app-patch.md` 参照。
 
+pub mod air;
 pub mod asar;
 pub mod checksum;
 pub mod config;

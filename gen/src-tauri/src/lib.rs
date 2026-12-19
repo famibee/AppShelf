@@ -86,6 +86,43 @@ async fn extract_setting_sn_from_nsis_exe(exe_path: String, setting_sn_file_name
 	}).await.map_err(|e| e.to_string())?
 }
 
+// --- 旧版（Adobe AIR 製）の取り込み ---
+
+#[derive(Debug, Serialize)]
+struct AirLegacyResult {
+	#[serde(rename = "checksumHex")]
+	checksum_hex: String,
+	version: Option<String>,
+	/// application.xml の filename（旧版のインストール先名の候補）
+	#[serde(rename = "fileName")]
+	file_name: Option<String>,
+}
+
+/// 旧版の配布物（.air / dmg / exe）から、`META-INF/AIR/hash` のチェックサムと、版・名前を取り出す。
+/// ファイルの読み取りと、7-Zip・hdiutil の呼び出しだけをする（ネットワークは使わない）
+#[tauri::command]
+async fn extract_air_legacy(path: String) -> Result<AirLegacyResult, String> {
+	tauri::async_runtime::spawn_blocking(move || {
+		let p = Path::new(&path);
+		let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+		let (hash, xml) = match ext.as_str() {
+			"dmg" => (extract::extract_air_hash_from_dmg(p), extract::extract_air_xml_from_dmg(p)),
+			"air" | "exe" => (
+				extract::extract_air_from_zip(p, extract::Target::AirHash),
+				extract::extract_air_from_zip(p, extract::Target::AirXml),
+			),
+			_ => return Err("対応している拡張子は .air・.dmg・.exe です".to_string()),
+		};
+		let hash = hash.map_err(|e| e.to_string())?;
+		let xml = xml.ok().map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string());
+		Ok(AirLegacyResult {
+			checksum_hex: shelf_core::checksum::checksum_hex(&hash),
+			version: xml.as_deref().and_then(shelf_core::air::parse_version),
+			file_name: xml.as_deref().and_then(shelf_core::air::parse_filename),
+		})
+	}).await.map_err(|e| e.to_string())?
+}
+
 /// ②フォールバック用：インストーラー本体のサンプリングチェックサム
 /// （shelf_core::inspect::verify_legacy_installerが照合に使う形式と同じ）
 #[tauri::command]
@@ -203,6 +240,16 @@ fn load_signing_public_key() -> Result<String, String> {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct GenerateLegacyInput {
+	app_name: String,
+	#[serde(default)]
+	win_install_dir_name: Option<String>,
+	#[serde(default)]
+	checksum: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GenerateAppInput {
 	app_id: String,
 	app_name: String,
@@ -212,6 +259,9 @@ struct GenerateAppInput {
 	setting_sn_file_name: String,
 	#[serde(default)]
 	checksum_setting: Vec<String>,
+	/// 旧版（AIR 製）の検出情報。無ければ旧版は見ない
+	#[serde(default)]
+	legacy: Option<GenerateLegacyInput>,
 	#[serde(default)]
 	checksum_installer: Vec<String>,
 	name: String,
@@ -338,6 +388,11 @@ fn generate_launchers_blocking(request: GenerateRequest, stubs: &Path) -> Result
 			setting_sn_file_name: a.setting_sn_file_name.clone(),
 			checksum_setting: a.checksum_setting.clone(),
 			checksum_installer: a.checksum_installer.clone(),
+			legacy: a.legacy.as_ref().filter(|l| !l.app_name.trim().is_empty() && !l.checksum.is_empty()).map(|l| shelf_core::config::LegacyEntry {
+				app_name: l.app_name.trim().to_string(),
+				win_install_dir_name: l.win_install_dir_name.clone().filter(|n| !n.trim().is_empty()),
+				checksum: l.checksum.clone(),
+			}),
 		}).collect(),
 	};
 	let config_json = serde_json::to_string(&embedded).map_err(|e| e.to_string())?;
@@ -452,6 +507,7 @@ pub fn run() {
 			scan_build_installers,
 			extract_setting_sn_from_dmg,
 			extract_setting_sn_from_nsis_exe,
+			extract_air_legacy,
 			installer_checksum,
 			file_info,
 			file_stat,

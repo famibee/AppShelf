@@ -58,6 +58,8 @@ function newApp() {
 		appId: '', winInstallDirName: '', displayName: '', summary: '', eventOnly: false,
 		storeLabel: '', storeUrl: '',
 		settingSnFileName: 'setting.sn', crypto: false,
+		legacyAppName: '', legacyWinDirName: '',
+		legacyFiles: [],	// 旧版（AIR）[{path, checksum, version, fileName}]
 		iconPngBase64: '',
 		pendingDeletes: [],	// 公開取り消し済みで、マニフェスト再公開後にR2から消すもの [{os, prefix, seq}]
 		// [{path, os, version, arch, trial, kind: 'genuine'|'fallback', checksum, error, sha256, size, mtimeMs, url}]
@@ -99,6 +101,7 @@ function renderApp(app) {
 	node.querySelector('.projectFolder').value = app.projectFolder || '';
 
 	renderInstallers(app, node);
+	bindLegacy(app, node);
 	node.querySelector('.btnRecheck').addEventListener('click', () => refreshPatchPane(app, node));
 	const useEl = node.querySelector('.useUpdateCheck');
 	useEl.checked = !app.noUpdateCheck;
@@ -128,6 +131,61 @@ function renderApp(app) {
 	});
 
 	return node;
+}
+
+// --- 旧版（Adobe AIR 製）の購入確認 ---
+
+function bindLegacy(app, node) {
+	const nameEl = node.querySelector('.legacyAppName');
+	nameEl.value = app.legacyAppName || '';
+	nameEl.addEventListener('input', () => { app.legacyAppName = nameEl.value; scheduleSaveState(); });
+	const winEl = node.querySelector('.legacyWinDirName');
+	winEl.value = app.legacyWinDirName || '';
+	winEl.addEventListener('input', () => { app.legacyWinDirName = winEl.value; scheduleSaveState(); });
+	node.querySelector('.btnAddLegacy').addEventListener('click', async () => {
+		const paths = await invoke('select_installer_files', {exts: ['air', 'dmg', 'exe']});
+		const status = node.querySelector('.legacyStatus');
+		const failed = [];
+		for (const path of paths || []) {
+			status.textContent = `読み込み中: ${basename(path)}`;
+			try {
+				const r = await invoke('extract_air_legacy', {path});
+				app.legacyFiles = app.legacyFiles.filter((f) => f.path !== path);
+				app.legacyFiles.push({path, checksum: r.checksumHex, version: r.version || '', fileName: r.fileName || ''});
+				if (!app.legacyAppName && r.fileName) {
+					app.legacyAppName = r.fileName;
+					nameEl.value = r.fileName;
+				}
+			}
+			catch (e) {
+				failed.push(`${basename(path)}: ${e}`);
+			}
+		}
+		status.textContent = '';
+		renderLegacy(app, node);
+		scheduleSaveState();
+		if (failed.length) notify(`追加できませんでした\n${failed.join('\n')}`);
+	});
+	renderLegacy(app, node);
+}
+
+function renderLegacy(app, node) {
+	const list = node.querySelector('.legacyList');
+	list.textContent = '';
+	for (const f of app.legacyFiles || []) {
+		const li = document.createElement('li');
+		li.textContent = `${basename(f.path)}　版 ${f.version || '不明'}　✓ AIR hash ${f.checksum.slice(0, 8)}…　`;
+		const del = document.createElement('button');
+		del.type = 'button';
+		del.textContent = '削除';
+		del.addEventListener('click', () => {
+			app.legacyFiles = app.legacyFiles.filter((x) => x !== f);
+			renderLegacy(app, node);
+			scheduleSaveState();
+		});
+		li.appendChild(del);
+		list.appendChild(li);
+	}
 }
 
 async function applyProjectFolder(app, node, path) {
@@ -784,6 +842,9 @@ function buildRequest() {
 				settingSnFileName: a.settingSnFileName,
 				checksumSetting: checksums(a, 'genuine', 'checksumSetting'),
 				checksumInstaller: checksums(a, 'fallback', 'checksumInstaller'),
+				legacy: (a.legacyFiles || []).length && (a.legacyAppName || '').trim()
+					? {appName: a.legacyAppName.trim(), winInstallDirName: a.legacyWinDirName || null, checksum: [...new Set(a.legacyFiles.map((f) => f.checksum))].sort()}
+					: null,
 				name: a.displayName,
 				summary: a.summary,
 				iconPngBase64: a.iconPngBase64,
