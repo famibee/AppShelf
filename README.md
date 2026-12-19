@@ -1,8 +1,12 @@
 # AppShelf
 
+**日本語** | [English](#english)
+
 SKYNovel/BlueSNovel製ゲーム（同一サークルの複数作品）をまとめて管理するランチャー。
 プレイヤーはマニュアルなしで使える想定。Lockstep（複数機器での同時動作テスト治具）とは
-別アプリ。使い方は `docs/player-manual.md`（プレイヤー向け）と `docs/manual.md`（制作者向け）、未完了事項は `TODO.md`、開発時の留意事項は `CLAUDE.md` を参照。
+別アプリ。使い方は `docs/player-manual.md`（プレイヤー向け。翻訳版は、ページ先頭のリンクから）と `docs/manual.md`（制作者向け）、未完了事項は `TODO.md`、開発時の留意事項は `CLAUDE.md` を参照。
+
+ランチャーの画面・メッセージ・プレイヤー向けマニュアルは、日本語・English・Español・简体中文・繁體中文・العربية・हिन्दी・한국어・Français・Português (Brasil) で表示できる。訳は、ネイティブによる確認を受けていない下書き。生成ツール自身の画面は日本語のみ。
 
 ## 開発中の機能
 
@@ -58,7 +62,7 @@ SKYNovel/BlueSNovel製ゲーム（同一サークルの複数作品）をまと�
 Avast（アバスト）が生成ツールやランチャーを隔離・削除したり、起動を止めたりすることがある。その場合は、Avast の「例外」に、生成ツールとランチャーのフォルダを登録する。
 
 1. Avast を開き、メニューから**「設定」→「一般」→「例外」**を選ぶ。
-2. **「例外を追加する」**を押し、生成ツールのインストール先フォルダと、ランチャー（exe）のあるフォルダを選んで追加する。
+2. **「例外を追加する」**を押し、生成ツールのインストール先フォルダと、ランチャー（exe と設定ファイル）のあるフォルダを選んで追加する。
 3. 隔離されたファイルがあれば、Avast の「隔離」から復元してから、もう一度起動する。
 
 <img src="docs/mat/win-avast.png" width="500" alt="Avast の設定「一般」→「例外」。例外に生成ツールとランチャーのフォルダが登録されている">
@@ -109,6 +113,8 @@ config の `winInstallDirName` を設定する（生成ツールはプロジェ�
 `ui/` を直したら `cargo build` をやり直す（`frontendDist` を埋め込む構成のため、JS だけ
 直してアプリを再起動しても古いコードのまま）。
 
+表示言語の辞書は `app/ui/i18n/`（画面）と `core/src/i18n.rs`（Rust が作るメッセージ）。`bun run test:i18n` が、画面の辞書のキーと引数の過不足を調べる。言語の足し方は `CLAUDE.md` の「多言語化」。
+
 ## 生成ツールのビルドと配布
 
 利用者向けの入手方法・使い方は `docs/manual.md`。
@@ -140,3 +146,155 @@ bun run dev:generator
 
 `dev:generator` は、同梱する本体を作り直してから起動する（`app/` を直した内容が反映される）。
 署名鍵は `~/.shelf-gen/signing-key.json`（リポジトリ外）。
+
+---
+
+<a id="english"></a>
+
+# AppShelf (English)
+
+[日本語](#appshelf) | **English**
+
+> This section is the English translation of the Japanese text above. When the two differ, the Japanese is the original. The screenshots show the Japanese user interface. Keep both sections in sync when you edit this file.
+
+A launcher that manages games made with SKYNovel / BlueSNovel (several games from the same circle) in one place.
+Players are expected to be able to use it without reading a manual. It is a separate app from Lockstep (a jig for running the same game on several devices at once). For how to use it, see `docs/player-manual.md` (for players; translations are linked at the top of the page) and `docs/manual.md` (for creators, Japanese only). Unfinished items are in `TODO.md`, and notes for developers are in `CLAUDE.md`.
+
+The launcher's screens, messages and player manual are available in Japanese, English, Spanish, Simplified and Traditional Chinese, Arabic, Hindi, Korean, French and Brazilian Portuguese. The translations are drafts that have not been reviewed by native speakers. The launcher generator's own screens are in Japanese only.
+
+## Features under development
+
+- **Guiding buyers who own a previous version (AIRNovel / Adobe AIR) to the new version (SKYNovel)** is **under development**. Creators should not use it until it has been verified
+  (for details see "Purchase check for previous versions (Adobe AIR)" in `docs/manual.md`; the remaining checks are in `TODO.md`).
+
+## Disclaimer
+
+- The generator and the launcher are provided under the [MIT License](LICENSE), as is, without warranty. The author is not liable for any damage caused by using them or by being unable to use them.
+- Neither is notarized by Apple or code-signed for Windows, so the OS or security software may show warnings or block them from starting.
+- Folders you register as "exceptions" in security software are no longer scanned. Whether to register exceptions as described in this README or the manuals is your own decision and responsibility.
+
+## Installing the generator
+
+For creators who make launchers (players use the launcher distributed by the circle).
+**[Download the latest version](https://github.com/famibee/AppShelf/releases/latest)**
+
+| Your OS | File to download |
+|---|---|
+| mac | `launcher-generator_<version>_universal.dmg` |
+| Windows | `launcher-generator_<version>_x64-setup.exe` |
+
+This tool is not notarized by Apple or code-signed for Windows (both cost money), so **a warning appears the first time you open it**.
+The distributed files are built from this repository's source with GitHub Actions.
+
+### mac
+
+1. Open the dmg and drag the app into "Applications".
+2. When you open the app, the following warning appears. Press **"Done"** (do not press "Move to Trash").
+
+   <img src="docs/mat/mac1.png" width="260" alt="The 'was not opened' warning (Japanese UI)">
+
+3. Open the Apple menu → "System Settings" → "Privacy & Security", and press **"Open Anyway"** near the bottom.
+
+   <img src="docs/mat/mac2.png" width="600" alt="The 'Open Anyway' button in 'Privacy & Security' (Japanese UI)">
+
+4. If a confirmation appears, press "Open Anyway" again and allow it with your password (or Touch ID). From the second time on, it opens normally.
+
+### Windows
+
+If the browser blocked the download, "Keep" the file in the download list.
+
+1. Run setup.exe. If a blue (purple) screen appears, press **"More info"**.
+
+   <img src="docs/mat/win1.png" width="400" alt="'More info' on the SmartScreen screen (Japanese UI)">
+
+2. Press **"Run anyway"** and install by following the instructions on the screen.
+
+   <img src="docs/mat/win2.png" width="400" alt="'Run anyway' on the SmartScreen screen (Japanese UI)">
+
+### Windows: when Avast blocks it
+
+Avast may quarantine or delete the generator or the launcher, or stop it from starting. In that case, register the folders of the generator and the launcher in Avast's "Exceptions".
+
+1. Open Avast and choose **"Settings" → "General" → "Exceptions"** from the menu.
+2. Press **"Add exception"**, and select and add the generator's install folder and the folder that contains the launcher (the exe and its settings file).
+3. If any files were quarantined, restore them from Avast's "Quarantine" and start again.
+
+<img src="docs/mat/win-avast.png" width="500" alt="Avast 'Settings' → 'General' → 'Exceptions', with the generator and launcher folders registered (Japanese UI)">
+
+Folders in the exceptions are excluded from Avast's scans. Add only the generator and the launcher that you prepared yourself.
+
+If the installer fetched by the launcher's "Update" is blocked, add the download folder `%LOCALAPPDATA%\com.famibee.appshelf\downloads` to the exceptions, and remove it once the update is finished.
+
+### Before you start
+
+- Install 7-Zip so that the contents of installers can be read (mac: `brew install sevenzip`; Windows: the installer from the [official 7-Zip site](https://www.7-zip.org/)).
+- **If you will use the same launcher on another device, copy the signing key before the first launch.** For details see [How to use (for creators)](docs/manual.md).
+
+## Structure
+
+```
+AppShelf/
+├── core/          UI-independent logic (crate: shelf_core)
+├── app/           The launcher itself (for players; the distributed stub. crate: shelf)
+├── gen/           The generator (for developers. crate: shelf_gen)
+├── dev-fixtures/  Material for checking mock behavior without the generator
+└── docs/          Manuals (player-manual.md = for players, manual.md = for creators)
+```
+
+## Development
+
+```sh
+bun install
+# Tests for core (use the rustup Rust explicitly; the Homebrew one wins on PATH)
+PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" RUSTDOC="$HOME/.cargo/bin/rustdoc" cargo test -p shelf_core
+
+# Generate the development fixtures (a set of settings, manifest, signature and fake installs, in dev-fixtures/)
+PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" cargo run -p shelf_core --bin gen_dev_fixtures
+
+# Start with mocks (does not touch the real /Applications)
+SHELF_CONFIG=$PWD/dev-fixtures/config.json \
+SHELF_MAC_APPS_DIR=$PWD/dev-fixtures/fake-install \
+PATH="$HOME/.cargo/bin:$PATH" RUSTC="$HOME/.cargo/bin/rustc" \
+bun run dev:launcher
+```
+
+The development fixtures assume mac paths and a `.app` layout. To use them on Windows, set `manifestUrl` in the config to the `file:///C:/...` form,
+build the fake installs as `<name>\resources\app.asar` instead of `.app`, and point `SHELF_WIN_DIRS` at their parent folder. electron-builder uses the package name
+(`name` in `package.json`) as the install folder name on Windows, so it can differ from `appName` (the display name). In that case,
+set `winInstallDirName` in the config (the generator fills in the project's `package.json` `name` automatically, so there is no input field for it).
+
+After editing `ui/`, run `cargo build` again (the build embeds `frontendDist`, so if you only edit the JS and restart the app, the old code still runs).
+
+The display-language dictionaries are in `app/ui/i18n/` (screens) and `core/src/i18n.rs` (messages made by Rust). `bun run test:i18n` checks the keys and placeholders of the screen dictionaries. For how to add a language, see "Multilingual support" in `CLAUDE.md`.
+
+## Building and distributing the generator
+
+For how users obtain and use it, see `docs/manual.md`.
+
+```sh
+bun run build:generator   # builds the distributables into dist-local/ (mac: dmg, Windows: setup.exe)
+```
+
+The launcher itself (the stub) is built into `target/stubs/` at build time and bundled with the generator (`build:stubs`).
+The Windows stub cannot be cross-compiled, so when you build by hand on a mac, put the `shelf.exe` built on Windows
+(`bun run build:launcher`) in `gen/prebuilt/x86_64-pc-windows-msvc/`. Without it, the build has no Windows version.
+
+The distributables are built with GitHub Actions. Versions are managed by release-please.
+
+1. When you push `feat` or `fix` commits to `main`, a release PR that bumps the version is created (and updated by later pushes).
+2. When you want to release, approve that PR in review. If the owner approves, it is merged automatically.
+3. Windows and mac are built (about 15–20 minutes), and a Release with the dmg and setup.exe is published.
+
+If a build fails, the Release stays as a draft. If the cause was temporary, use "Re-run failed jobs" on that run.
+"Run workflow" of "release" in Actions only places files in a draft (for trying a build).
+
+As preparation, install a GitHub App in the repository, and register the Actions variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
+
+## The generator (for developers)
+
+```sh
+bun run dev:generator
+```
+
+`dev:generator` rebuilds the bundled stub and then starts (so changes in `app/` are reflected).
+The signing key is `~/.shelf-gen/signing-key.json` (outside the repository).

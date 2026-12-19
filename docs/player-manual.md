@@ -1,3 +1,6 @@
+<!-- languages -->
+**日本語** | [English](player-manual.en.md) | [Español](player-manual.es.md) | [简体中文](player-manual.zh-Hans.md) | [繁體中文](player-manual.zh-Hant.md) | [العربية](player-manual.ar.md) | [हिन्दी](player-manual.hi.md) | [한국어](player-manual.ko.md) | [Français](player-manual.fr.md) | [Português (Brasil)](player-manual.pt-BR.md)
+
 # ゲームランチャーの使い方
 
 このページは、どのサークルのランチャーでも共通の使い方です。
@@ -11,10 +14,14 @@
   初めて開くときに「開いていません」と表示されます（Apple の公証を受けていないためです）。
   「システム設定」→「プライバシーとセキュリティ」を開き、下の方の「このまま開く」を押してください。
   2 回目からは表示されません。
-- **Windows**: 配布された exe をダブルクリックして起動します。
+- **Windows**: 配布された zip を展開し、中の 2 つのファイル（`○○.exe` と `○○.shelf-config.json`）を、**同じフォルダに置いたまま**、exe をダブルクリックして起動します。
+  zip の中から直接起動しないでください（設定ファイルを読めず、起動できません）。exe の名前を変えるときは、設定ファイルも同じ名前に変えてください。
 
 ランチャー自身の更新: サークルが設定している場合、ランチャーは起動のたびに自分の新しい版を調べ、あれば自動で更新して再起動します。
 失敗したときは、画面に理由が出ます（そのままランチャーは使えます）。
+
+表示言語は、上部の「言語」で変えられます。既定は、お使いの OS の言語に従います。
+このページの翻訳版は、同じフォルダの `player-manual.<言語>.md`（`en`・`es`・`zh-Hans`・`zh-Hant`・`ar`・`hi`・`ko`・`fr`・`pt-BR`）です。
 
 ## 画面の見かた
 
