@@ -83,6 +83,7 @@ const waiting = new Map();	// 順番待ちの appId -> その回の目印
 let installQueue = Promise.resolve();	// インストーラーを同時に走らせないための順番
 let manualUrl = '';
 let launcherNameFromConfig = '';
+let launcherVersionFromConfig = '';
 let circleView = null;	// 言語を切り替えたときにフッターを作り直すため
 
 function el(tag, text, className) {
@@ -383,7 +384,10 @@ function placeCard(card) {
 }
 
 function showLauncherName() {
-	$('launcherName').textContent = launcherNameFromConfig || t('title');
+	// 見出しの横に、ランチャーの版を小さく添える（自己更新で版が上がったかが、見て分かる）
+	const h = $('launcherName');
+	h.textContent = launcherNameFromConfig || t('title');
+	if (launcherVersionFromConfig) h.append(' ', el('span', `v${launcherVersionFromConfig}`, 'launcherVersion'));
 }
 
 function renderCircleFooter(view) {
@@ -421,6 +425,7 @@ async function loadInitialView() {
 	}
 
 	launcherNameFromConfig = view.launcherName || '';
+	launcherVersionFromConfig = view.launcherVersion || '';
 	showLauncherName();
 	manualUrl = view.manualUrl || '';
 	$('btnManual').addEventListener('click', () => invoke('open_url', { url: localizedManualUrl(view.manualUrl) }));

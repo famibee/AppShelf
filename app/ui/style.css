@@ -181,3 +181,6 @@ footer nav a:hover { text-decoration: underline; }
 #confirmIcon { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
 #confirmMessage { margin: 0; line-height: 1.6; white-space: pre-wrap; }
 .confirmActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* 見出しの横のランチャーの版（控えめに） */
+.launcherVersion { font-size: 12px; font-weight: normal; opacity: .6; }

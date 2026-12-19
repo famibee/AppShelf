@@ -47,6 +47,8 @@ struct CardDto {
 #[serde(rename_all = "camelCase")]
 struct InitialView {
 	launcher_name: String,
+	/// ランチャー自身の版（空なら出さない）。更新されたかが、画面で分かるようにする
+	launcher_version: String,
 	manual_url: String,
 	#[serde(flatten)]
 	circle: Option<CircleDto>,
@@ -172,6 +174,7 @@ fn initial_view(app: AppHandle, state: tauri::State<'_, AppState>) -> InitialVie
 
 	InitialView {
 		launcher_name: state.config.launcher_name.clone(),
+		launcher_version: state.config.launcher_version.trim().to_string(),
 		manual_url: state.config.manual_url.clone(),
 		circle: manifest.as_ref().map(circle_dto),
 		cards,
@@ -428,9 +431,12 @@ pub fn run() {
 			};
 			// 前回の自己更新で退避した旧版の残りを消す
 			self_update::cleanup_leftovers(&exe_path);
-			// ウィンドウのタイトルバー・タスクバーに出る名前は、サークルが付けたランチャー名にする
+			// ウィンドウのタイトルバー・タスクバーに出る名前は、サークルが付けたランチャー名に、ランチャーの版を添えたもの
+			// （自己更新で版が変わったことが、タイトルバーで分かる）
 			if !config.launcher_name.is_empty() {
-				for w in app.webview_windows().values() { let _ = w.set_title(&config.launcher_name); }
+				let version = config.launcher_version.trim();
+				let title = if version.is_empty() { config.launcher_name.clone() } else { format!("{} v{}", config.launcher_name, version) };
+				for w in app.webview_windows().values() { let _ = w.set_title(&title); }
 			}
 			app.manage(AppState { config, manifest: Mutex::new(None), fetched: AtomicBool::new(false), cancels: Mutex::new(Default::default()) });
 			Ok(())
