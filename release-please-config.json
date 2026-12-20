@@ -8,7 +8,6 @@
 	"packages": {
 		".": {
 			"include-component-in-tag": false,
-			"release-as": "1.0.0",
 			"extra-files": [
 				{"type": "json", "path": "gen/src-tauri/tauri.conf.json", "jsonpath": "$.version"},
 				{"type": "json", "path": "app/src-tauri/tauri.conf.json", "jsonpath": "$.version"}
