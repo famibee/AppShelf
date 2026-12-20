@@ -281,12 +281,16 @@ fn install(_pending: &PendingUpdate, downloaded: &Path, config_file: Option<&Pat
 	let sidecar = config::win_sidecar_config_path(exe_path).ok_or_else(|| UpdateError::Install(tr(Msg::ConfigPathUnknown, &[])))?;
 	let backup = swap_config(&sidecar, config_file).map_err(write_err)?;
 	if let Err(e) = swap_file(exe_path, downloaded) {
-		// exe を差し替えられなかったので、設定ファイルも元に戻す
-		match backup {
-			Some(old) => { let _ = std::fs::remove_file(&sidecar); let _ = std::fs::rename(old, &sidecar); }
-			None => { let _ = std::fs::remove_file(&sidecar); }
+		// exe を差し替えられなかったので、設定ファイルも元に戻す。戻せなかったときは、新しい設定と古い exe の組になるので、その事実を添える
+		let rolled = match backup {
+			Some(old) => std::fs::remove_file(&sidecar).and_then(|_| std::fs::rename(old, &sidecar)),
+			None => std::fs::remove_file(&sidecar),
+		};
+		let mut err = write_err(e);
+		if let (Err(r), UpdateError::Install(m)) = (rolled, &mut err) {
+			m.push_str(&format!("\n(rollback of {}: {})", sidecar.display(), r));
 		}
-		return Err(write_err(e));
+		return Err(err);
 	}
 	Ok(())
 }

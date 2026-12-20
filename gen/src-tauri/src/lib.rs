@@ -99,7 +99,9 @@ struct AirLegacyResult {
 }
 
 /// 旧版（AIRNovel 製）の配布物 `.air` から、`META-INF/AIR/hash` のチェックサムと、版・名前を取り出す。
-/// ファイルの読み取りと、7-Zip の呼び出しだけをする（ネットワークは使わない）
+/// ファイルの読み取りと、7-Zip の呼び出しだけをする（ネットワークは使わない）。
+/// 注意: `.air` 内の `hash` は zip の CRC32 が 0 で入っており、.NET・Python 等の zip ライブラリは CRC 不一致で読めない（7-Zip・`unzip` は読める）。
+/// 7-Zip 以外へ替えるときは、実物の `.air` で確かめる
 #[tauri::command]
 async fn extract_air_legacy(path: String) -> Result<AirLegacyResult, String> {
 	tauri::async_runtime::spawn_blocking(move || {

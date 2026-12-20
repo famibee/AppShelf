@@ -150,7 +150,7 @@ function bindLegacy(app, node) {
 			status.textContent = `読み込み中: ${basename(path)}`;
 			try {
 				const r = await invoke('extract_air_legacy', {path});
-				app.legacyFiles = app.legacyFiles.filter((f) => f.path !== path);
+				app.legacyFiles = (app.legacyFiles || []).filter((f) => f.path !== path);
 				app.legacyFiles.push({path, checksum: r.checksumHex, version: r.version || '', fileName: r.fileName || ''});
 				if (!app.legacyAppName && r.fileName) {
 					app.legacyAppName = r.fileName;
@@ -172,14 +172,16 @@ function bindLegacy(app, node) {
 function renderLegacy(app, node) {
 	const list = node.querySelector('.legacyList');
 	list.textContent = '';
-	for (const f of app.legacyFiles || []) {
+	// 表示だけ版の降順（保存する順序は変えない）
+	const sorted = [...(app.legacyFiles || [])].sort((a, b) => compareVersion(b.version || '', a.version || '') || basename(b.path).localeCompare(basename(a.path)));
+	for (const f of sorted) {
 		const li = document.createElement('li');
 		li.textContent = `${basename(f.path)}　版 ${f.version || '不明'}　✓ AIR hash ${f.checksum.slice(0, 8)}…　`;
 		const del = document.createElement('button');
 		del.type = 'button';
 		del.textContent = '削除';
 		del.addEventListener('click', () => {
-			app.legacyFiles = app.legacyFiles.filter((x) => x !== f);
+			app.legacyFiles = (app.legacyFiles || []).filter((x) => x !== f);
 			renderLegacy(app, node);
 			scheduleSaveState();
 		});

@@ -79,6 +79,8 @@ const CAN_LAUNCH_STATES = LOCAL_INSTALL_STATES;
 const cardNodes = new Map();	// appId -> カードのDOMノード
 const cards = new Map();	// appId -> 最新のカード情報
 const busy = new Set();	// 更新処理中（順番待ちを含む）の appId
+const lastProgress = new Map();	// appId → 直近の取得の進捗（言語を切り替えたとき、文言を作り直すため）
+let selfUpdateNote = null;	// ランチャー自身の更新の通知 {key, args}（同上）
 const waiting = new Map();	// 順番待ちの appId -> その回の目印
 let installQueue = Promise.resolve();	// インストーラーを同時に走らせないための順番
 let manualUrl = '';
@@ -127,6 +129,7 @@ async function notifyWithFolder(message) {
 async function updateCard(appId) {
 	if (busy.has(appId)) return;
 	busy.add(appId);
+	lastProgress.delete(appId);
 	const token = {};
 	waiting.set(appId, token);
 	const turn = installQueue;
@@ -159,6 +162,7 @@ async function updateCard(appId) {
 		await notifyWithFolder(t('msg.downloadedOnly'));
 	}
 	busy.delete(appId);
+	lastProgress.delete(appId);
 	refreshNode(appId);
 	return outcome;
 }
@@ -166,6 +170,7 @@ async function updateCard(appId) {
 function cancelUpdate(appId) {
 	if (waiting.delete(appId)) {
 		busy.delete(appId);
+		lastProgress.delete(appId);
 		refreshNode(appId);
 	}
 	else invoke('cancel_download', { appId });
@@ -192,9 +197,19 @@ function renderUpdateAll() {
 
 const toMB = (bytes) => Math.round(bytes / 1024 / 1024);
 
-function showProgress({ appId, received, total }) {
+// ランチャー自身の更新の通知。言語を切り替えたとき作り直せるよう、キーと引数を覚えておく
+function showSelfUpdateNote(key, args) {
+	selfUpdateNote = {key, args};
+	const n = $('selfUpdateNotice');
+	n.hidden = false;
+	n.textContent = t(key, args);
+}
+
+function showProgress(payload) {
+	const { appId, received, total } = payload;
 	const node = cardNodes.get(appId);
 	if (!node || !busy.has(appId)) return;
+	lastProgress.set(appId, payload);
 	const bar = node.querySelector('progress');
 	let text = t('prog.downloading', {mb: toMB(received)});
 	if (total > 0) {
@@ -438,10 +453,7 @@ async function loadInitialView() {
 	for (const card of view.cards) placeCard(card);
 
 	// ランチャー自身の更新（配布先が設定されているときだけ動く。更新したら再起動する）
-	invoke('launcher_self_update').catch((e) => {
-		$('selfUpdateNotice').hidden = false;
-		$('selfUpdateNotice').textContent = t('msg.selfUpdateFailed', {e});
-	});
+	invoke('launcher_self_update').catch((e) => showSelfUpdateNote('msg.selfUpdateFailed', {e}));
 
 	// 起動直後にキャッシュを先に出し、裏でマニフェストを取り直す（オフラインでも画面が出る）
 	invoke('refresh').catch((e) => console.warn('refresh failed', e));
@@ -450,11 +462,7 @@ async function loadInitialView() {
 listen('card-changed', (e) => placeCard(e.payload));
 listen('circle-changed', (e) => renderCircleFooter(e.payload));
 listen('download-progress', (e) => showProgress(e.payload));
-listen('launcher-updating', (e) => {
-	const n = $('selfUpdateNotice');
-	n.hidden = false;
-	n.textContent = t('msg.selfUpdating', {v: e.payload});
-});
+listen('launcher-updating', (e) => showSelfUpdateNote('msg.selfUpdating', {v: e.payload}));
 
 $('btnUpdateAll').addEventListener('click', async () => {
 	for (const appId of updatableIds()) {
@@ -480,7 +488,7 @@ function buildLangSelect() {
 	langSelect.value = i18n.choice;
 }
 
-// 言語を切り替えたとき、すでに出ている文字を作り直す（進行中の取得の文言は、次の進捗で切り替わる）
+// 言語を切り替えたとき、すでに出ている文字を作り直す
 function rerenderForLanguage() {
 	buildLangSelect();
 	showLauncherName();
@@ -490,6 +498,9 @@ function rerenderForLanguage() {
 	}
 	renderUpdateAll();
 	if (circleView) renderCircleFooter(circleView);
+	if (selfUpdateNote) showSelfUpdateNote(selfUpdateNote.key, selfUpdateNote.args);
+	// 取得中の文言も、直近の進捗から作り直す（applyCard が「準備中」に戻した分も、ここで上書きする）
+	for (const p of lastProgress.values()) showProgress(p);
 }
 
 langSelect.addEventListener('change', () => i18n.setChoice(langSelect.value));
