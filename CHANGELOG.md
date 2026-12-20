@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/famibee/AppShelf/compare/1.0.0...1.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **gen:** 旧版（AIR）の追加で落ちる不具合を直し、旧版の確認を mac・Win の実機で検証して「開発中」を外す ([4d09d69](https://github.com/famibee/AppShelf/commit/4d09d69650e23ef63e79232b01ca440f3ff55f38))
+
 ## [1.0.0](https://github.com/famibee/AppShelf/compare/0.4.2...1.0.0) (2026-12-19)
 
 
